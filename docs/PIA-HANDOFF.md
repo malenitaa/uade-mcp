@@ -105,6 +105,21 @@ Flujo de PIA tal como se observó (WebForms + UpdatePanels), paso por paso, en `
    preguntarle a Sistemas de UADE qué es el Basic del realm `uade.edu.ar`.
 
    `uade-mcp doctor` prueba "PIA (buscador)" abriendo esa ventana: hoy avisa por el 401.
+
+   **Próximos pasos (rama `pia-busqueda-navegador`, hacia una futura versión que habilita materias):**
+   - [ ] Averiguar si la Basic del realm `uade.edu.ar` es del sitio (compartida) o personal: administrador
+         de contraseñas de Brave / Keychain de macOS (entrada para `inscripcionespia.uade.edu.ar` o el
+         realm), o preguntarle a Sistemas de UADE. Decisión de producto/seguridad, no de código.
+   - [ ] Si es del sitio: `httpCredentials` en el contexto que crea `paginaInscripciones()`
+         (`src/auth/login.ts`), con la credencial leída del llavero. Si es personal: no se hace (choca con
+         `SECURITY.md`), materias se queda en el navegador propio.
+   - [ ] Test unitario que verifique que el contexto de Playwright se crea con `httpCredentials` (mockeando
+         el llavero).
+   - [ ] Probar en vivo `pia_add_to_cart kind: "class"` completo hasta `InscripcionFinalizar.aspx`, **con
+         una ventana de inscripción abierta y el 503 del host resuelto** (un 503 es el host caído, no un
+         problema de auth: no confundirlo con el 401).
+   - [ ] Un solo PR con el bloque completo (lector + carrito de materias + `httpCredentials` + docs) y bump
+         de versión; tag/merge recién cuando se haya probado en vivo el carrito de materias.
 2. **Solo se puede probar con una ventana de inscripción abierta.** Fuera de esas fechas PIA no
    muestra nada; el calendario está en `uade_enrollment_windows`.
 3. **El alta al carrito nunca se ejecutó desde código.** `btnCarritoAlta` → `btnConfirmarCarrito` →
