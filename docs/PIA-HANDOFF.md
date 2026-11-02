@@ -81,20 +81,28 @@ Flujo de PIA tal como se observó (WebForms + UpdatePanels), paso por paso, en `
      perfil separado del MCP nunca la tuvo, y **Playwright auto-cancela los diálogos de HTTP auth**, así
      que tampoco se le puede pedir a la persona que la tipee en la ventana del MCP.
 
-   **Qué decide el camino (una sola pregunta para el ingeniero, sin pedir valores ni un HAR):** en un
-   navegador donde funciona, abrir DevTools → Network en la primera request a
-   `inscripcionespia.uade.edu.ar/InscripcionClaseBuscar.aspx` y mirar **solo nombres de headers**: ¿sale
-   un `Authorization: Basic …` en la request? ¿o primero hay un `401`→`302` a `loginpiaaad` y vuelve con
-   una cookie que saltea la puerta?
+   **Resuelto el 02/11/2026 (Claude in Chrome, en el Brave de la persona): es Basic en el edge, Camino A.**
+   Una navegación pelada a `https://inscripcionespia.uade.edu.ar/` (sin link firmado) devuelve **503**
+   (llega al origen) en el Brave de la persona, mientras que el navegador del MCP recibe **401** en el
+   edge con el mismo host. Es decir: el edge exige HTTP Basic (realm `uade.edu.ar`); el navegador de la
+   persona manda esa credencial cacheada y pasa, el perfil separado del MCP no la tiene. No es cookie ni
+   SSO: el `WWW-Authenticate` es `Basic` y una request sin ningún link ya pasa la puerta en su navegador.
+   (El `503` del 02/11 es el origen caído o en mantenimiento ese día; no cambia la conclusión de auth.)
 
-   - Si hay `Authorization: Basic` → es una credencial Basic (del realm, quizás compartida del sitio,
-     quizás personal). Si es **compartida/del sitio**, se puede configurar `httpCredentials` en el contexto
-     de Playwright (o inyectar el header con `page.route`), guardada en el llavero como los demás secretos.
-     Si es **la credencial personal** de la persona, choca con `SECURITY.md` ("nunca ve la contraseña") y
-     no se hace.
-   - Si es cookie/SSO (como el exam app) → hay que relevar el flujo de login de `inscripcionespia` (quizá
-     vía `loginpiaaad`) que setea la cookie que saltea el Basic, y reproducirlo en la ventana antes de
-     navegar al link.
+   **Camino A, concreto para el ingeniero:** configurar `httpCredentials` en el contexto de Playwright
+   que crea `paginaInscripciones()` (`src/auth/login.ts`), con la credencial Basic del realm `uade.edu.ar`.
+   Playwright lo maneja nativo (mejor que inyectar el header con `page.route`). Lo único que falta decidir,
+   y es de la persona / UADE, no del código: **qué credencial Basic es**.
+
+   - Si es una credencial **del sitio (compartida)** → se guarda en el llavero como los demás secretos y
+     se pasa a `httpCredentials`. Con eso, la lectura de materias y el carrito de materias quedan andando
+     (hoy solo anda exámenes).
+   - Si es la **credencial personal** de la persona → choca con `SECURITY.md` ("nunca ve la contraseña"):
+     no se guarda. En ese caso materias se queda sin MCP y se usa el navegador propio.
+
+   Cómo averiguar cuál es (de la persona, no del MCP): ver en el navegador que funciona si alguna vez pidió
+   un usuario/clave para `inscripcionespia` (quedó en el administrador de contraseñas / llavero del SO), o
+   preguntarle a Sistemas de UADE qué es el Basic del realm `uade.edu.ar`.
 
    `uade-mcp doctor` prueba "PIA (buscador)" abriendo esa ventana: hoy avisa por el 401.
 2. **Solo se puede probar con una ventana de inscripción abierta.** Fuera de esas fechas PIA no
