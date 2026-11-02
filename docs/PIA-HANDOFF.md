@@ -89,6 +89,16 @@ Flujo de PIA tal como se observó (WebForms + UpdatePanels), paso por paso, en `
    SSO: el `WWW-Authenticate` es `Basic` y una request sin ningún link ya pasa la puerta en su navegador.
    (El `503` del 02/11 es el origen caído o en mantenimiento ese día; no cambia la conclusión de auth.)
 
+   **DECISIÓN (02/11/2026): la credencial Basic es PERSONAL → materias queda bloqueado por seguridad.**
+   Se verificó con la persona: su acceso a UADE es una sola contraseña personal (`usuario@uade.edu.ar`),
+   la misma para WebCampus, Teams, Microsoft 365 e inscripciones; no existe ninguna credencial
+   institucional/de servicio. La puerta Basic del realm `uade.edu.ar` se pasa con esa credencial personal.
+   Por `SECURITY.md` ("el MCP nunca ve tu contraseña"), **no se configura `httpCredentials`** y el flujo de
+   materias (`pia_class_search` y `pia_add_to_cart kind:"class"`) no se habilita desde el MCP. El único
+   camino para destrabarlo en el futuro es que UADE provea una credencial de servicio para ese Basic. El
+   flujo de **exámenes** (`pia.uade.edu.ar`, sin esa puerta) no está afectado. La parte de abajo (Camino A
+   concreto, checklist) queda como referencia por si aparece esa credencial de servicio.
+
    **Camino A, concreto para el ingeniero:** configurar `httpCredentials` en el contexto de Playwright
    que crea `paginaInscripciones()` (`src/auth/login.ts`), con la credencial Basic del realm `uade.edu.ar`.
    Playwright lo maneja nativo (mejor que inyectar el header con `page.route`). Lo único que falta decidir,
