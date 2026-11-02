@@ -6,8 +6,15 @@
 > relevado en vivo el 01/11/2026) hasta "Terminos y Condiciones" (Paso 3) o, si PIA la saltea, "Cálculo de
 > Aranceles"; probado en vivo con una cuenta real el 02/11/2026 (llegó a términos sin marcar nada). Probado contra fixtures en `test/pia-navegador.test.ts` y `test/pia-examen-navegador.test.ts`. Lo que sigue abierto: la verificación
 > en vivo de los selectores del diálogo de condiciones (`abrirDialogConfirmacionOfertaAmpliada`) cuando haya
-> una clase con condiciones, y el 401 del cliente HTTP (`pia_class_search`), que este camino no necesita.
-> El resto del documento es el plan original, que sirve como contexto.
+> una clase con condiciones.
+>
+> **Novedad importante (02/11/2026, rama `pia-busqueda-navegador`, hacia 0.4.1):** al pasar `pia_class_search`
+> a leer en la ventana visible (`lector.ts`), se descubrió que **`inscripcionespia.uade.edu.ar` (materias)
+> también devuelve 401 dentro del navegador del MCP**, no solo con el cliente HTTP. Es una puerta de **HTTP
+> Basic** (`WWW-Authenticate: Basic realm="uade.edu.ar"`) delante de ese host. Esto bloquea por igual la
+> lectura de materias y el carrito de materias (`pia_add_to_cart kind "class"`, que nunca se probó en vivo).
+> El flujo de **exámenes** (`pia.uade.edu.ar`) **no tiene esa puerta** y por eso sí anda. Detalle y qué
+> necesita un ingeniero, abajo en "Qué está trabado" §1. El resto del documento es el plan original.
 
 Doc interno para quien tome este trabajo. Qué hay hecho, qué está trabado, cómo destrabarlo y qué
 no se puede tocar. Leer antes `DISENO.md` (sección "PIA, mapeado del registro de red") y `SECURITY.md`.
@@ -44,26 +51,52 @@ aprieta la persona, siempre. Esto no cambia.
 
 | Qué | Dónde |
 |---|---|
-| Cliente HTTP de PIA (sesión por URL, cookies en memoria, solo `inscripcionespia.uade.edu.ar`) | `src/sources/pia/index.ts` (`PiaClient`, `Pia.materias`, `Pia.buscar`) |
+| Lectura de PIA en la ventana visible: materias de la ventana y búsqueda de clases (0.4.1; reemplazó al cliente HTTP `PiaClient`, que recibía 401) | `src/sources/pia/lector.ts` (`leerMaterias`, `buscarClases`) |
 | Parsers: buscador, materias por año, grilla de clases (con `ClaseId`, `HashConsistencia`, `btnAlta`), deltas de MS AJAX, pantalla Finalizar | `src/sources/pia/parse.ts` (`parseBuscador`, `parseMaterias`, `parseClases`, `parseDelta`, `htmlDe`, `parseFinalizar`) |
 | Nombres de controles del formulario (`btnSeleccionarMaterias`, `btnBuscar`, `btnCarritoAlta`, `btnConfirmarCarrito`, `chkTerminos`, `btnFinalizar`, `btnVolver`) | `CONTROLES` en `parse.ts` |
 | Resumen de lectura de materia y de previo | `src/sources/pia/alta.ts` |
 | Tools `pia_class_search`, `pia_prepare_enrollment`, `uade_open_enrollment_site` | `src/tools/pia.ts` |
 | Cómo se obtiene el link firmado de cada ventana abierta (`data-linkid`) | `src/sources/inscripciones/index.ts` (`linkPia`, `ventanas()`) |
 | Ventana visible con la sesión de Microsoft (Playwright, perfil propio del MCP) | `abrirInscripciones` en `src/auth/login.ts` |
-| Fixtures sintéticas y tests de parsers y cliente (servidor simulado) | `test/fixtures/pia/{buscar,materias,clases,finalizar}.html`, `test/pia-parse.test.ts`, `test/pia.test.ts` |
+| Fixtures sintéticas y tests de parsers y de la lectura en un Chromium real | `test/fixtures/pia/{buscar,materias,clases,finalizar}.html`, `test/pia-parse.test.ts`, `test/pia-lector.test.ts`, `test/pia.test.ts` |
 
 Flujo de PIA tal como se observó (WebForms + UpdatePanels), paso por paso, en `DISENO.md`.
 
 ## Qué está trabado
 
-1. **401 en vivo.** Con el mismo link firmado que en el navegador funciona, el cliente HTTP recibe
-   `401` con `WWW-Authenticate: Basic realm="uade.edu.ar"`. Hipótesis, sin verificar: el navegador
-   manda algo que el cliente no manda. Candidatos: una cookie de dominio `.uade.edu.ar` que PIA
-   comparte con `inscripciones.uade.edu.ar` (el cliente de PIA arranca sin cookies: `memoryStore`),
-   o una credencial Basic que el navegador tiene guardada, o un header (`Referer`, `User-Agent`) que
-   el servidor exige. `uade-mcp doctor` tiene una prueba "PIA (buscador)" que avisa cuando hay ventana
-   abierta y PIA sigue rechazando: cuando pase a OK, esto quedó resuelto.
+1. **`inscripcionespia.uade.edu.ar` está detrás de HTTP Basic (realm `uade.edu.ar`).** Esto es lo que
+   hay que resolver para que el MCP lea materias. Probado el 02/11/2026 en la ventana visible del MCP
+   (Playwright headed, perfil propio con la sesión de Microsoft), navegando el link firmado real de una
+   ventana abierta (Verano 2027):
+
+   - Toda primera request a `InscripcionClaseBuscar.aspx` responde **`401` con
+     `WWW-Authenticate: Basic realm="uade.edu.ar"`** y Playwright corta con `ERR_INVALID_AUTH_CREDENTIALS`.
+   - **No es filtro de User-Agent ni de automatización:** pasa igual con el UA del perfil y con un UA de
+     Chrome normal. No hay headers `server` ni `location` en el 401 (es un edge/proxy, no la app).
+   - El perfil del navegador del MCP **no tiene ninguna cookie** para `inscripcionespia.uade.edu.ar`. Sí
+     tiene cookies de sesión (`.AspNet.ApplicationCookie`, `sessionuade`) para `pia.uade.edu.ar` y para
+     `loginpiaaad.uade.edu.ar` (el login AAD de PIA): por eso el flujo de exámenes entra y materias no.
+   - En el navegador propio de la persona (Safari/Brave) **sí abre**, sin pedir usuario/clave: ese
+     navegador tiene la credencial Basic del realm `uade.edu.ar` **cacheada** (se tipeó alguna vez). El
+     perfil separado del MCP nunca la tuvo, y **Playwright auto-cancela los diálogos de HTTP auth**, así
+     que tampoco se le puede pedir a la persona que la tipee en la ventana del MCP.
+
+   **Qué decide el camino (una sola pregunta para el ingeniero, sin pedir valores ni un HAR):** en un
+   navegador donde funciona, abrir DevTools → Network en la primera request a
+   `inscripcionespia.uade.edu.ar/InscripcionClaseBuscar.aspx` y mirar **solo nombres de headers**: ¿sale
+   un `Authorization: Basic …` en la request? ¿o primero hay un `401`→`302` a `loginpiaaad` y vuelve con
+   una cookie que saltea la puerta?
+
+   - Si hay `Authorization: Basic` → es una credencial Basic (del realm, quizás compartida del sitio,
+     quizás personal). Si es **compartida/del sitio**, se puede configurar `httpCredentials` en el contexto
+     de Playwright (o inyectar el header con `page.route`), guardada en el llavero como los demás secretos.
+     Si es **la credencial personal** de la persona, choca con `SECURITY.md` ("nunca ve la contraseña") y
+     no se hace.
+   - Si es cookie/SSO (como el exam app) → hay que relevar el flujo de login de `inscripcionespia` (quizá
+     vía `loginpiaaad`) que setea la cookie que saltea el Basic, y reproducirlo en la ventana antes de
+     navegar al link.
+
+   `uade-mcp doctor` prueba "PIA (buscador)" abriendo esa ventana: hoy avisa por el 401.
 2. **Solo se puede probar con una ventana de inscripción abierta.** Fuera de esas fechas PIA no
    muestra nada; el calendario está en `uade_enrollment_windows`.
 3. **El alta al carrito nunca se ejecutó desde código.** `btnCarritoAlta` → `btnConfirmarCarrito` →

@@ -1,4 +1,4 @@
-// pia_class_search y pia_prepare_enrollment (lectura), uade_open_enrollment_site (abre una ventana) y
+// pia_class_search (lectura, en la ventana visible), pia_prepare_enrollment (lectura), uade_open_enrollment_site (abre una ventana) y
 // pia_add_to_cart (escritura: permiso propio, confirmación de la persona por elicitation, y se detiene
 // en la pantalla final: Finalizar lo aprieta la persona).
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -13,7 +13,7 @@ import { llevarAFinalizar } from '../sources/pia/navegador.js';
 import { llevarAFinalExamen } from '../sources/pia/navegador-examen.js';
 import { elegibilidad } from '../sources/planificador/elegibilidad.js';
 import { resumenClase, resumenPrevio } from '../sources/pia/alta.js';
-import { Pia } from '../sources/pia/index.js';
+import { buscarClases, leerMaterias, linkDeVentana } from '../sources/pia/lector.js';
 import { WebCampus } from '../sources/webcampus/index.js';
 import { READ_ONLY, run } from './common.js';
 
@@ -22,7 +22,6 @@ export function registerPiaTools(
   granted: ReadonlySet<Permission>,
   wc = new WebCampus(),
   insc = new Inscripciones(),
-  pia = new Pia(),
   abrir: () => Promise<void> = abrirInscripciones,
   pagina: () => Promise<Page> = paginaInscripciones,
 ): void {
@@ -48,16 +47,17 @@ export function registerPiaTools(
   server.registerTool(
     'pia_class_search',
     {
-      title: 'Search classes in PIA (enrollment system)',
+      title: 'Subjects and classes offered in a PIA enrollment window',
       description:
-        'Read-only. Opens an open enrollment window in PIA (default: the first open one; or pass part of its name, e.g. "Verano") and searches the classes of up to 6 subjects there: campus, shift, weekdays, time, dates, free seats (vacantes), how it is passed, and the conditions PIA makes you accept for that class (e.g. intensive courses with fee retention on withdrawal). Also tells why a subject has no classes ("Sin Clases en el Período"). shift is required when the window offers more than one. Nothing is added to the cart.',
+        'Reads PIA (the enrollment system) in the visible browser window on the student\'s computer, with their session; it writes nothing and adds nothing to the cart. Opens an open subject window (default: the first open one; or pass part of its name, e.g. "Verano" or "MRI"). Without subjects it lists every subject of the degree in that window with its state: "con clases" (PIA lets you pick it), "Sin Clases en el Período", or why it is not eligible; use it to answer "which subjects are offered this summer". With subjects (up to 6 codes) it searches their classes: campus, shift, weekdays, time, dates, free seats (vacantes), how it is passed, and the conditions PIA makes you accept for that class (e.g. intensive courses with fee retention on withdrawal). shift is required when the window offers more than one.',
       inputSchema: {
-        subjects: z.array(z.string().regex(/^[A-Z]?\d+(\.\d+)+$/)).min(1).max(6),
+        subjects: z.array(z.string().regex(/^[A-Z]?\d+(\.\d+)+$/)).min(1).max(6).optional().describe('omit to list the subjects of the window'),
         window: z.string().max(60).optional().describe('part of the window name'),
         shift: z.string().max(20).optional().describe('e.g. MAÑANA, NOCHE, INTENSIVO'),
         days: z.array(z.enum(['L', 'M', 'MI', 'J', 'V', 'S'])).optional(),
       },
-      annotations: READ_ONLY,
+      // Abre una ventana visible (como uade_open_enrollment_site): no se anuncia como solo lectura.
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     ({ subjects, window, shift, days }) =>
       run(granted, 'pia.leer', async () => {
@@ -67,14 +67,21 @@ export function registerPiaTools(
         if (!ventana?.link) {
           throw new Error(abiertas.length ? `No hay una ventana abierta que se llame "${window}". Abiertas: ${abiertas.map((v) => v.nombre).join('; ')}.` : 'No hay ninguna ventana de inscripción abierta ahora.');
         }
+        const estado = (m: { codigo: string; materia: string; anio: string | null; regimen: string; info: string | null; chk: string | null }) =>
+          ({ codigo: m.codigo, materia: m.materia, anio: m.anio, regimen: m.regimen, estado: m.info ?? (m.chk ? 'con clases' : 'no elegible') });
+        if (!subjects) {
+          const r = await cache.get(`pia:${ventana.nombre}:materias`, TTL.corto, async () => { const page = await pagina(); return leerMaterias(page, await linkDeVentana(page, ventana.nombre)); });
+          const { materias, ...resto } = r.value;
+          return { actualizado: r.actualizado, ventana: ventana.nombre, ...resto, materias: materias.map(estado) };
+        }
         const key = `pia:${ventana.nombre}:${[...subjects].sort().join(',')}:${shift ?? ''}:${(days ?? []).join('')}`;
-        const r = await cache.get(key, TTL.corto, () => pia.buscar(ventana.link!, { materias: subjects, turno: shift, dias: days }));
+        const r = await cache.get(key, TTL.corto, async () => { const page = await pagina(); return buscarClases(page, await linkDeVentana(page, ventana.nombre), { materias: subjects, turno: shift, dias: days }); });
         const { clases, materias, ...resto } = r.value;
         return {
           actualizado: r.actualizado,
           ventana: ventana.nombre,
           ...resto,
-          materias: materias.map((m) => ({ codigo: m.codigo, materia: m.materia, anio: m.anio, regimen: m.regimen, estado: m.info ?? (m.chk ? 'con clases' : 'no elegible') })),
+          materias: materias.map(estado),
           clases: clases.map(({ claseId: _id, btnAlta: _b, ...c }) => c),
         };
       }),
@@ -160,7 +167,7 @@ export function registerPiaTools(
         if (kind === 'exam') {
           const resumen = await resumenPrevio(fuentesPrevio, subject);
           const page = await pagina();
-          const r = await llevarAFinalExamen(page, ventana.link, { codigo: subject, clase: classNumber }, (detalle) => confirmar(`${resumen}\n\n${detalle}`));
+          const r = await llevarAFinalExamen(page, await linkDeVentana(page, ventana.nombre), { codigo: subject, clase: classNumber }, (detalle) => confirmar(`${resumen}\n\n${detalle}`));
           return r.pantalla === 'terminos'
             ? { ventana: ventana.nombre, pantalla: 'La ventana quedó en "Terminos y Condiciones" de PIA (Paso 3). Nada se envió: la persona lee las condiciones, marca la tilde y aprieta Continuar si está de acuerdo; después viene "Cálculo de Aranceles" con Finalizar (o Cancelar).', avisoDePia: r.avisoPia, examen: r.clase, terminos: r.terminos }
             : { ventana: ventana.nombre, pantalla: `La ventana quedó en "Cálculo de Aranceles" de PIA. ${pantalla}`, avisoDePia: r.avisoPia, examen: r.clase, aranceles: r.aranceles };
@@ -169,7 +176,7 @@ export function registerPiaTools(
         // Valida contra la oferta que la clase existe y arma el mismo resumen que pia_prepare_enrollment.
         const resumen = await resumenClase(fuentesClase, subject, classNumber);
         const page = await pagina();
-        const { form: _form, ...final } = await llevarAFinalizar(page, ventana.link, { codigo: subject, clase: classNumber, turno: shift }, (detalle) => confirmar(`${resumen}\n\n${detalle}`));
+        const { form: _form, ...final } = await llevarAFinalizar(page, await linkDeVentana(page, ventana.nombre), { codigo: subject, clase: classNumber, turno: shift }, (detalle) => confirmar(`${resumen}\n\n${detalle}`));
         return {
           ventana: ventana.nombre,
           pantalla: `La ventana quedó en la pantalla final de PIA (carrito, Resumen Arancelario y términos). ${pantalla}`,

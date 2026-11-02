@@ -13,7 +13,8 @@ import { SharePointClient } from '../sources/sharepoint/index.js';
 import { describirNavegador, elegirNavegador } from '../net/browser.js';
 import { elegibilidad } from '../sources/planificador/elegibilidad.js';
 import { planificar } from '../sources/planificador/index.js';
-import { Pia } from '../sources/pia/index.js';
+import { leerMaterias, linkDeVentana } from '../sources/pia/lector.js';
+import { paginaInscripciones } from '../auth/login.js';
 import type { ClaseOfertada } from '../sources/webcampus/parse.js';
 
 type Estado = 'ok' | 'aviso' | 'error';
@@ -184,13 +185,10 @@ export async function doctor(opciones: { json?: boolean } = {}): Promise<void> {
   await push('PIA (buscador)', ['pia_class_search'], async () => {
     const abierta = (await insc.ventanas()).find((v) => v.tipo === 'inscripcion' && v.abierta && v.link);
     if (!abierta?.link) return ['aviso', 'sin ventana de inscripción abierta: no se puede probar'];
-    try {
-      const { materias } = await new Pia().materias(abierta.link);
-      return [materias.length ? 'ok' : 'aviso', `${materias.length} materias en la ventana abierta`];
-    } catch (err) {
-      if (/rechazó el acceso/.test((err as Error).message)) return ['aviso', 'PIA rechazó el link de la ventana (límite conocido, docs/PIA-HANDOFF.md)'];
-      throw err;
-    }
+    // Se lee en la ventana visible del MCP (la misma de uade_open_enrollment_site): se abre y queda abierta.
+    const page = await paginaInscripciones();
+    const { materias } = await leerMaterias(page, await linkDeVentana(page, abierta.nombre));
+    return [materias.length ? 'ok' : 'aviso', `${materias.length} materias en la ventana abierta (${materias.filter((m) => m.chk).length} con clases)`];
   });
   await push('materiales (Teams/SharePoint)', ['webcampus_course_materials', 'webcampus_save_material', 'webcampus_save_folder'], async () => {
     const { aulas } = await wc.cursada();

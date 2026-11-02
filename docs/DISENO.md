@@ -159,9 +159,12 @@ El cliente HTTP bloquea estas URLs por patrón, aunque haya un bug en otra parte
 ### PIA (`inscripcionespia.uade.edu.ar`)
 
 - `InscripcionClaseBuscar.aspx?param=…`, `InscripcionInicio.aspx?param=…`
-- Abrirlo directo hoy devuelve **401**. Puede ser porque la ventana de inscripción está cerrada o porque
-  exige algo más (Referer, otra cookie). **Hay que volver a mirarlo cuando abra la próxima inscripción.**
-- Alcance: **buscar asignaturas**, ver **docente** (si figura), **sede**, **horario**, cupos y tu carrito.
+- Desde un cliente HTTP devuelve **401** (Basic, realm `uade.edu.ar`) al mismo link firmado que en el navegador
+  funciona desde un navegador que tenga la credencial Basic cacheada. Toda la lectura de PIA va por la ventana
+  visible del MCP (`src/sources/pia/lector.ts`, `navegador.ts`, `navegador-examen.ts`) y el cliente HTTP se retiró
+  en 0.4.1, pero la ventana del MCP **tampoco** pasa ese Basic en `inscripcionespia` (sí en `pia.uade.edu.ar`): ver
+  `PIA-HANDOFF.md` §1.
+- Alcance: **materias que ofrece cada ventana** (con clases / sin clases en el período / no elegible), **buscar clases**: **sede**, **horario**, turno, cupos y condiciones.
   **Inscripción**: el MCP no la hace. Prepara el resumen (materia o previo), abre Inscripciones con la sesión iniciada y, si la persona prendió `pia.carrito` y confirma, agrega la clase al carrito y la deja en la pantalla final; Finalizar lo aprieta ella. Nunca bajas ni cambios de pack.
 
 ### Teams / SharePoint / Mail: Microsoft 365, tenant UADE
@@ -221,7 +224,7 @@ Flujo observado (WebForms + UpdatePanels; `src/sources/pia/parse.ts`):
 4. Alta: `btnCarritoAlta` de la fila → `btnConfirmarCarrito` (delta con `pageRedirect` a `InscripcionFinalizar.aspx?param=…`) → página con Pendiente Alta, **Resumen Arancelario** (importes y vencimientos reales), `chkTerminos`, `txtComentarios`, `btnFinalizar` / `btnVolver`. Quitar del carrito: `btnBorrar`. **`btnFinalizar` no está en el registro** y por eso el envío real sigue sin conectar.
 5. Respuestas asincrónicas: formato delta de MS AJAX (`largo|tipo|id|contenido|`), `parseDelta`/`htmlDe`.
 
-Pendiente: en vivo, PIA responde `401` con `WWW-Authenticate: Basic realm="uade.edu.ar"` al mismo link que en el navegador funciona; falta ver qué manda el navegador (cookie de dominio `.uade.edu.ar` o credencial Basic guardada).
+Los pasos 1 a 3 los hace hoy `lector.ts` en la ventana visible (0.4.1). Pendiente real: `inscripcionespia.uade.edu.ar` está detrás de **HTTP Basic** (`WWW-Authenticate: Basic realm="uade.edu.ar"`) y devuelve `401` también en el navegador del MCP (probado el 02/11/2026, con el UA del perfil y con UA de Chrome normal); el navegador propio de la persona entra porque tiene esa credencial Basic cacheada. Qué necesita un ingeniero para destrabarlo, en `PIA-HANDOFF.md` §1.
 | `teams_preparar_entrega` → `teams_confirmar_entrega` | `teams.entregar` (si Graph se puede usar) |
 | `mail_preparar` → `mail_confirmar_envio` | `mail.enviar` (si Graph se puede usar) |
 
@@ -306,7 +309,7 @@ a qué hosts se conecta, qué no hace nunca y cómo borrar todo (`uade-mcp logou
   - Una app propia multi-tenant registrada afuera (cuenta de Azure personal): sin probar. Es la prueba que decide;
     si UADE pide "aprobación del administrador", la única vía es que Sistemas de UADE apruebe la app.
   - Mientras tanto: borradores por deeplink de Outlook y adjuntos mostrados en Finder.
-- [ ] **PIA:** volver a mapear cuando abra una inscripción. Plan para dejar a la persona en la última pantalla, con el 401 y los límites, en `PIA-HANDOFF.md`.
+- [x] **PIA:** lectura (0.4.1) y carrito hasta la pantalla final (0.4.0) en la ventana visible; el 401 del cliente HTTP quedó atrás. Historia y límites en `PIA-HANDOFF.md`.
 - [ ] **Stack:** propuesta TypeScript + `@modelcontextprotocol/sdk` + `undici` (HTTP con allowlist) + `cheerio` (parseo) + `keytar`/`@napi-rs/keyring` (llavero) + `@azure/msal-node`.
 - [ ] **Tests:** fixtures HTML **anonimizados**. Nunca commitear HTML real con datos personales.
 - [ ] Revisar normativa UADE sobre acceso automatizado (`MenuItemId=280`).

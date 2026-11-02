@@ -1,8 +1,7 @@
-// Parsers y cliente de lectura de PIA, sobre fixtures sintéticas y un servidor simulado.
+// Parsers de PIA sobre fixtures sintéticas. La lectura en vivo (ventana visible) se prueba en pia-lector.test.ts.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { PageChangedError } from '../src/sources/webcampus/parse.js';
-import { Pia, PiaClient } from '../src/sources/pia/index.js';
 import { CONTROLES, esDelta, htmlDe, leerFormulario, parseBuscador, parseClases, parseDelta, parseFinalizar, parseMaterias } from '../src/sources/pia/parse.js';
 import * as cheerio from 'cheerio';
 
@@ -77,57 +76,5 @@ describe('finalizar', () => {
     expect(f.terminos).toBe('https://inscripcionespia.uade.edu.ar/Terminos.aspx');
     expect(f.puedeFinalizar).toBe(true);
     expect(f.form[CONTROLES.terminos]).toBeUndefined();
-  });
-});
-
-// Servidor simulado: responde según el control que dispara cada postback y registra lo que recibe.
-function clienteSimulado() {
-  const recibido: { path: string; body: URLSearchParams | null }[] = [];
-  const client = new PiaClient();
-  (client as unknown as { request: unknown }).request = async (path: string, init: { method: string; body?: URLSearchParams }) => {
-    recibido.push({ path, body: init.body ?? null });
-    const target = init.body?.get('__EVENTTARGET') ?? '';
-    let html = fx('buscar.html');
-    if (target === CONTROLES.seleccionarMaterias) html = fx('materias.html');
-    else if (init.body?.get(CONTROLES.buscar)) html = fx('clases.html');
-    return { html, url: new URL(path, 'https://inscripcionespia.uade.edu.ar'), bytes: new Uint8Array() };
-  };
-  return { pia: new Pia(client), recibido };
-}
-
-describe('Pia.buscar', () => {
-  const link = 'https://inscripcionespia.uade.edu.ar/InscripcionClaseBuscar.aspx?param=FICTICIO';
-
-  it('abre el link, elige las materias, el turno y los días, y devuelve las clases', async () => {
-    const { pia, recibido } = clienteSimulado();
-    const r = await pia.buscar(link, { materias: ['9.9.102', '9.9.101'], turno: 'intensivo', dias: ['L', 'MI'] });
-    expect(r).toMatchObject({ cicloLectivo: '2031', periodo: 'VERANO', turnos: ['INTENSIVO', 'NOCHE'] });
-    expect(r.materias.map((m) => m.codigo)).toEqual(['9.9.102', '9.9.101']);
-    expect(r.clases.map((c) => c.clase)).toEqual(['1616', '2020']);
-    const buscar = recibido.at(-1)!.body!;
-    expect(buscar.get('ctl00$ContentPlaceHolder1$ucMateriaInscripcionBuscador$rptMaterias$ctl01$grdMaterias$ctl02$chkSeleccionar')).toBe('on');
-    expect(buscar.get('ctl00$ContentPlaceHolder1$cboTurno')).toBe('10155');
-    expect(buscar.get('ctl00$ContentPlaceHolder1$chkLunes')).toBe('on');
-    expect(buscar.get('ctl00$ContentPlaceHolder1$chkMiercoles')).toBe('on');
-    expect(buscar.get('ctl00$ContentPlaceHolder1$chkMartes')).toBeNull();
-    expect(buscar.get(CONTROLES.buscar)).toBe('Buscar');
-    expect(buscar.get('__VIEWSTATE')).toBe('VS_FICTICIO_2');
-    expect(recibido.every((r) => r.path.startsWith('/InscripcionClaseBuscar.aspx?param=FICTICIO'))).toBe(true);
-  });
-
-  it('sin turno con varias opciones, pide uno; materia desconocida, lista las que hay; solo materias sin clases, no busca', async () => {
-    const { pia, recibido } = clienteSimulado();
-    await expect(pia.buscar(link, { materias: ['9.9.102'] })).rejects.toThrow('INTENSIVO, NOCHE');
-    await expect(pia.buscar(link, { materias: ['1.1.111'], turno: 'NOCHE' })).rejects.toThrow('9.9.101, 9.9.102, 9.9.103');
-    const r = await pia.buscar(link, { materias: ['9.9.101'], turno: 'NOCHE' });
-    expect(r.clases).toEqual([]);
-    expect(r.materias[0]!.info).toBe('Sin Clases en el Período');
-    expect(recibido.some((x) => x.body?.get(CONTROLES.buscar))).toBe(false);
-  });
-
-  it('rechaza links que no sean de PIA y más de 6 materias', async () => {
-    const { pia } = clienteSimulado();
-    await expect(pia.buscar('https://evil.example/InscripcionClaseBuscar.aspx?param=x', { materias: ['9.9.102'] })).rejects.toThrow('no es de PIA');
-    await expect(pia.buscar(link, { materias: ['1', '2', '3', '4', '5', '6', '7'] })).rejects.toThrow('entre 1 y 6');
   });
 });

@@ -115,6 +115,19 @@ link de la ventana abierta, que no se imprime). Cada prueba declara qué tools c
 `webcampus_section` ya no falla ante un documento de más de 10 MB (tope de `MAX_BODY_BYTES`, que no
 se tocó): devuelve el link a WebCampus con un texto fijo, sin contenido del documento.
 
+## Cambio del 02/11/2026 (versión 0.4.1): la lectura de PIA también en la ventana visible
+
+`pia_class_search` dejó de usar el cliente HTTP de PIA (que recibía 401 al link firmado) y lee en la misma
+ventana visible que `pia_add_to_cart`: lista las materias de la ventana con su estado y busca clases.
+Sigue sin escribir nada, pero como abre una ventana se anuncia con `readOnlyHint: false` (§5). El cliente
+HTTP de PIA (`PiaClient`, sesión por URL con cookies en memoria) se borró con sus opciones en `net/session.ts`:
+menos código con sesión.
+
+| Qué | Dónde | Test |
+|---|---|---|
+| La lectura no toca el carrito: `lector.ts` no nombra `btnCarritoAlta`, `confirmarCarrito`, términos ni Finalizar (test estático); contra fixtures en un Chromium real solo manda `btnSeleccionarMaterias` y `btnBuscar` | `sources/pia/lector.ts` | `pia-lector.test.ts` |
+| `pia_class_search` se anuncia como no solo lectura (abre una ventana) | `tools/pia.ts` | `auditoria.test.ts` §5 |
+
 ## Cambio del 02/11/2026 (versión 0.4.0): hasta la pantalla final de PIA, sin Finalizar
 
 Primera escritura fuera del disco: `pia_add_to_cart` agrega una clase al carrito de PIA. Se hace dentro
