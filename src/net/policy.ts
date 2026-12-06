@@ -8,6 +8,9 @@ export const ALLOWED_HOSTS: ReadonlySet<string> = new Set([
   'inscripcionespia.uade.edu.ar',
   'uadeeduar.sharepoint.com', // SharePoint de UADE (solo lectura): PDF de aranceles, apuntes enlazados desde WebCampus
   'dre.uade.edu.ar', // PDFs públicos de UADE (calendario académico, cronogramas)
+  // Sitio oficial (público): se lee siempre sin cookies y solo por GET (tool uade_website). Lo que
+  // está en la lista negra (por ejemplo, las páginas de pagos) sigue bloqueado.
+  'www.uade.edu.ar',
   'www.dre.uade.edu.ar',
   // Acortador de UADE Comunicación: los banners del home de WebCampus enlazan por acá. Solo se sigue
   // la redirección (sin cookies: no es un origen de sesión) hasta un host permitido.

@@ -48,5 +48,6 @@ export const SIN_MEDIR: Record<string, string> = {
   planuade_import_transcript: 'el plan de las fixtures es inventado y no está en el mapa de Plan UADE',
   webcampus_exam_schedule: 'necesita un Excel de exámenes previos, que no está en las fixtures',
   webcampus_schedule_planner: 'necesita la programación de varias materias; el planificador se mide en sus tests unitarios',
+  uade_website: 'lee www.uade.edu.ar en vivo, que no tiene fixtures',
   uade_tuition: 'lee el PDF de aranceles desde SharePoint, que no tiene fixtures',
 };

@@ -79,13 +79,13 @@ de mentira es lo que queda fuera del proceso (`test/etapas/uade-simulada.ts`): `
 con las fixtures y el llavero vive en memoria con una sesión inventada. La caché cifrada, la
 política de red y los permisos son los reales.
 
-- **Qué comprueba:** que `tools/list` anuncia las 34 tools con descripción, esquema y anotaciones
+- **Qué comprueba:** que `tools/list` anuncia las 35 tools con descripción, esquema y anotaciones
   (`readOnlyHint` verdadero salvo en las que escriben en tu disco o abren una ventana); una tool de
   cada grupo del README (cursada, carrera, inscripciones, cuenta e información, utilidades) con la
   forma de su respuesta; que la segunda llamada sale de la copia local y `uade_refresh` obliga a
   releer; y los errores que ve el agente: argumentos inválidos, tool inexistente, sesión vencida.
 - **Correrla sola:** `npm run test:e2e`.
-- **Cómo se lee una falla:** si falla "las 34 tools", agregaste o sacaste una tool y falta
+- **Cómo se lee una falla:** si falla "las 35 tools", agregaste o sacaste una tool y falta
   reflejarlo en la lista `GRUPOS` del test (y en el README). Si falla una tool de un grupo, el
   mensaje dice qué campo no vino; como por abajo corre todo de verdad, fijate si también falla el
   test de integración de esa tool: si ese pasa y el e2e no, el problema está en el registro
@@ -252,7 +252,7 @@ se hace antes de cada versión (ver README, "Evals").
 3. Dispararlo a mano y mirar el resumen. Recién después pensar si conviene atarlo a los PR.
 
 **Qué cuesta:** una corrida por defecto son 40 preguntas × 2 modelos × 3 repeticiones = 240
-llamadas, y cada una manda las definiciones de las 34 tools y las instrucciones
+llamadas, y cada una manda las definiciones de las 35 tools y las instrucciones
 (`node scripts/medir.mjs` dice cuántos tokens son). El precio depende del modelo y cambia; se
 calcula con ese número y la lista de precios vigente, no de memoria.
 

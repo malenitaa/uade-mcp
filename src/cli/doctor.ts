@@ -16,6 +16,7 @@ import { describirNavegador, elegirNavegador } from '../net/browser.js';
 import { elegibilidad } from '../sources/planificador/elegibilidad.js';
 import { planificar } from '../sources/planificador/index.js';
 import { Pia } from '../sources/pia/index.js';
+import { Sitio } from '../sources/sitio/index.js';
 import type { ClaseOfertada } from '../sources/webcampus/parse.js';
 import { bannersConImagenes, leerLink, MAX_BANNERS, MAX_BYTES_BANNER } from '../tools/novedades.js';
 import { imagenesDeAvisos } from '../tools/inscripciones.js';
@@ -279,6 +280,14 @@ export async function doctor(opciones: { json?: boolean } = {}): Promise<void> {
       return ilegibles.length ? ['aviso', `${resumen}; ilegibles: ${ilegibles.join(', ')}`] : [conTexto ? 'ok' : 'aviso', resumen];
     });
   }
+  // Sitio oficial: público, sin sesión. Se busca una página fija del sitemap y se la lee.
+  await push('sitio oficial', ['uade_website'], async () => {
+    const sitio = new Sitio();
+    const r = await sitio.buscar('cronograma de becas');
+    if (!r.length) return ['aviso', 'el sitemap no trae el cronograma de becas'];
+    const p = await sitio.pagina(r[0]!.pagina);
+    return [p.texto.length > 200 ? 'ok' : 'aviso', `${r.length} páginas encontradas; la primera con ${p.texto.length} caracteres y ${p.documentos.length} PDFs`];
+  });
   for (const s of Object.keys(SECCIONES) as Seccion[]) {
     await push(`sección: ${s}`, ['webcampus_section'], async () => {
       const d = await sec.consultar(s);

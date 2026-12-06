@@ -94,6 +94,7 @@ inscripciones.uade.edu.ar
 inscripcionespia.uade.edu.ar
 login.microsoftonline.com            (solo auth)
 dre.uade.edu.ar, www.dre.uade.edu.ar (PDFs públicos: calendario académico, cronogramas)
+www.uade.edu.ar                      (sitio público, sin cookies y solo GET: `uade_website`; la lista negra sigue valiendo, por ejemplo las páginas de pagos)
 graph.microsoft.com                  (fase Teams/mail, si UADE lo permite)
 teams.microsoft.com, teams.cloud.microsoft, *.office.net … (Teams web, dentro del navegador propio del MCP)
 api.github.com                       (opcional)

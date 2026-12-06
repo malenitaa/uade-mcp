@@ -97,6 +97,13 @@ Leyenda: ✅ cubierto · 🟡 parcial · ⏳ pendiente · ⛔ fuera de alcance a
 | Borradores de mail (Outlook web) | ✅ | `email_compose_draft` (no envía) |
 | Leer mail, tareas de Teams | ⏳ | Depende de que UADE permita autorizar una app de Microsoft |
 
+### Sitio público (www.uade.edu.ar)
+
+| Sección | Estado | Cómo |
+|---|---|---|
+| Cronograma de becas, reinscripciones, preguntas frecuentes, pasantías, búsquedas laborales, intercambio, admisión, carreras | ✅ | `uade_website`: busca la página en el sitemap y la lee, con hasta 3 PDFs del sitio o de `dre.uade.edu.ar` (los que no tienen texto legible van como imagen). Si no coincide con WebCampus, vale WebCampus y la respuesta agrega "en uade.edu.ar indica …, mejor consultarlo" |
+| Modalidades de pago y otras páginas de pagos | ⛔ | La lista negra del MCP no deja pedirlas |
+
 ## Rol docente
 
 ⏳ **Sin relevar.** Hace falta una sesión con una cuenta docente real (que inicie sesión la persona
