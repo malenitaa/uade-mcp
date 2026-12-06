@@ -10,6 +10,7 @@ import { registerElegibilidadTools, registerInscripcionesTools, registerPlanCuat
 import { registerMailTools } from './tools/mail.js';
 import { registerPlanUadeTools } from './tools/planuade.js';
 import { registerSeccionesTools } from './tools/secciones.js';
+import { registerSitioTools } from './tools/sitio.js';
 import { registerMaterialesTools } from './tools/materiales.js';
 import { registerNovedadesTools } from './tools/novedades.js';
 import { registerPiaTools } from './tools/pia.js';
@@ -37,6 +38,7 @@ export async function crearServidor(info: { name: string; version: string }): Pr
         'UADE-specific facts (dates, procedures, Wi-Fi, rules, fees) come from these tools first. If no tool covers it you may still help with general knowledge, but say clearly it is not official UADE information and where to verify it (WebCampus, uade.edu.ar). Never present generic steps as UADE\'s.',
         'What UADE is announcing (banners, news, agenda, campaigns, parking, quiet classrooms, events): webcampus_news first; it can also read the documents those links point to. Its banners come as images: read them, they can announce university closures, holidays, schedule or campus changes that appear nowhere else; tell the student what they say in text, never show the images.',
         'A specific day or week (¿qué tengo el lunes?, ¿hay clases el 9?, ¿abre la facultad?): besides the calendar tools, also call webcampus_news (no arguments) and check the banner images before answering.',
+        'UADE public website (uade_website): for what WebCampus does not publish (scholarship schedule, re-enrollment, FAQs, internships, job posts, exchange, admission). Check WebCampus tools first; when the two disagree, WebCampus wins: give the WebCampus fact and add "en uade.edu.ar indica …, mejor consultarlo".',
         'Fees and prices (cuota, matrícula, arancel, cuánto sale una carrera o turno): call uade_tuition (official fee PDF, per degree and shift) and webcampus_account_balance for what this student is charged. Never web-search a UADE fact that a tool covers; if one tool fails because the session expired, the informational tools (uade_tuition, webcampus_section, uade_academic_calendar) still work from the local copy: try them before giving up.',
       ].join('\n'),
     },
@@ -58,6 +60,7 @@ export async function crearServidor(info: { name: string; version: string }): Pr
   registerMailTools(server, granted);
   registerCalendarioTools(server, granted);
   registerSeccionesTools(server, granted);
+  registerSitioTools(server, granted);
   registerCacheTools(server, granted);
   registerTeamsTools(server, granted);
   registerMaterialesTools(server, granted);

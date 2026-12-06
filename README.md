@@ -125,6 +125,7 @@ que responda en castellano rioplatense, con fechas dd/mm/aaaa y horas de 24 h.
 | Tool | Qué devuelve |
 |---|---|
 | `webcampus_news` | Banners (con sus imágenes: cierres, feriados, cambios de horario), novedades, la agenda completa de eventos (charlas, talleres, con detalle) y lo que enlazan |
+| `uade_website` | El sitio público www.uade.edu.ar (cronograma de becas, reinscripciones, preguntas frecuentes, pasantías, intercambio, admisión): busca la página y la lee con sus PDFs. Si no coincide con WebCampus, vale WebCampus |
 | `webcampus_section` | Secciones informativas: normativa, guía del alumno, Wi-Fi, becas, MRI, optativas, admisión (SIA/ENI), códigos… Los PDFs sin texto legible (escaneados o dibujados, como emergencias) vuelven como imagen |
 | `uade_academic_calendar` | Calendario académico y cronogramas oficiales. Los cronogramas de inscripción (MRI, verano, previos, libres, pack anual por año) tienen fuentes sin mapa de caracteres: vuelven como imagen de sus páginas. Con `query` (materias) y `filter` (sede o tipo) trae solo los fragmentos pertinentes de las listas de verano, no los ~15 PDFs enteros |
 
@@ -231,6 +232,12 @@ no hace nada sin una clave que el repo no guarda: ver [docs/CI.md](docs/CI.md));
 cómo correrlo y termina bien. Se corre antes de cada versión.
 
 Documentación: [el pipeline, etapa por etapa](docs/CI.md) · [diseño](docs/DISENO.md) · [qué cubre](docs/COBERTURA.md) · [auditoría](docs/AUDITORIA.md).
+
+## Contribuir
+
+Issues y pull requests son bienvenidos: [CONTRIBUTING.md](CONTRIBUTING.md) dice cómo preparar el entorno y qué
+se pide en un PR. El proyecto sigue un [código de conducta](CODE_OF_CONDUCT.md). Las vulnerabilidades se
+reportan en privado: [SECURITY.md](SECURITY.md).
 
 ## Licencia
 
