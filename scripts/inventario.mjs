@@ -24,6 +24,7 @@ import { join } from 'node:path';
 import * as cheerio from 'cheerio';
 import { getDocumentProxy } from 'unpdf';
 import { compararInventarios, resumenCambios } from './inventario-cambios.mjs';
+import { destinoDeEnlace, estadoPdf } from './inventario-clasificar.mjs';
 
 const dist = (p) => import(new URL(`../dist/${p}`, import.meta.url).href);
 const { WebCampusClient, WEBCAMPUS } = await dist('sources/webcampus/client.js');
@@ -31,7 +32,7 @@ const { InscripcionesClient, INSCRIPCIONES } = await dist('sources/inscripciones
 const { safeFetch } = await dist('net/http.js');
 const { DENY_RULES, PolicyError } = await dist('net/policy.js');
 const { leerPdf } = await dist('sources/calendario/index.js');
-const { textoLegible } = await dist('sources/docs/legible.js');
+const { textoLegible, textoOImagenes } = await dist('sources/docs/legible.js');
 const { imagenesDePdf } = await dist('sources/docs/pdf-imagenes.js');
 const { textoPagina, guiasEnlazadas } = await dist('sources/webcampus/secciones.js');
 const { parseCuenta } = await dist('sources/webcampus/parse.js');
@@ -69,7 +70,6 @@ const NO_SEGUIR = /logout|cerrarsesion|pago|cupon|debito|baja|inscrib|reserv|tur
 // ── Qué lee el MCP hoy, por ítem ───────────────────────────────────────────────
 // acceso: publico | login (igual para todos, detrás del login) | personal
 // mcp: lee | mal (lo lee mal) | no (no lo lee) | fuera (fuera de alcance a propósito o sitio externo)
-// imagen: la tool devuelve el documento como imagen si no tiene texto legible.
 const MAPA = {
   'menu:12': { acceso: 'personal', mcp: 'lee', tool: 'webcampus_account_balance', verificar: 'cuenta' },
   'menu:128': { acceso: 'personal', mcp: 'fuera', nota: 'genera el PDF con un postback' },
@@ -109,8 +109,8 @@ const MAPA = {
   'menu:269': { acceso: 'login', mcp: 'lee', tool: 'webcampus_section guia_alumnos' },
   'menu:358': { acceso: 'login', mcp: 'lee', tool: 'webcampus_section intercambio' },
   'menu:378': { acceso: 'login', mcp: 'fuera', nota: 'UADE Hub' },
-  'menu:403': { acceso: 'login', mcp: 'lee', tool: 'uade_academic_calendar', imagen: true },
-  'menu:428': { acceso: 'login', mcp: 'lee', tool: 'uade_academic_calendar topic=inscripciones', imagen: true },
+  'menu:403': { acceso: 'login', mcp: 'lee', tool: 'uade_academic_calendar' },
+  'menu:428': { acceso: 'login', mcp: 'lee', tool: 'uade_academic_calendar topic=inscripciones' },
   'menu:568': { acceso: 'login', mcp: 'lee', tool: 'webcampus_section mencion_honor' },
   'menu:588': { acceso: 'login', mcp: 'lee', tool: 'webcampus_section minors' },
   'menu:168': { acceso: 'login', mcp: 'lee', tool: 'uade_eligible_subjects', nota: 'igual para todos los del mismo plan' },
@@ -151,7 +151,7 @@ const MAPA = {
 
 // PDFs públicos de dre.uade.edu.ar que alguna tool ya lee (por nombre de archivo).
 // (Los del calendario y los cronogramas salen de seguir los links del PDF del menú, como la tool.)
-const DRE_LEIDOS = [[/\/emergencia\.pdf$/i, 'webcampus_section emergencias', false]];
+const DRE_LEIDOS = [[/\/emergencia\.pdf$/i, 'webcampus_section emergencias']];
 
 // ── Sitio oficial: qué se recorre y por qué ────────────────────────────────────
 // El sitemap tiene ~10.000 URLs: 8.600 son eventos de la agenda y casi todo el resto es marketing para
@@ -215,6 +215,8 @@ async function infoPdf(bytes) {
     out.legible = textoLegible(texto);
     out.links = links;
     if (texto.length < 100) out.escaneado = imagenesDePdf(bytes).length > 0;
+    // Lo mismo que hacen las tools: si el texto no sirve, ¿se puede mandar como imágenes de las páginas?
+    if (!out.legible) out.comoImagen = ((await textoOImagenes(texto, bytes)).imagenes?.length ?? 0) > 0;
   } catch (e) {
     out.error = sinDatos(e.message);
   }
@@ -269,9 +271,9 @@ function registrar(item) {
   if (!m && !item.mcp && /^(no seguido|bloqueado)$/.test(r.tipo)) r.mcp = 'fuera';
   if (r.acceso === '?' && r.tipo === 'externo') r.acceso = '—';
   // Lo que se lee mal, medido (no anotado a mano).
-  if (r.mcp === 'lee' && r.pdf) {
-    if (r.pdf.legible === false && !(item.imagen ?? m?.imagen)) Object.assign(r, { mcp: 'mal', motivo: r.pdf.escaneado ? 'PDF escaneado' : 'PDF sin texto legible' });
-    else if (r.pdf.legible === false) r.motivo = 'sin texto legible: va como imagen';
+  if (r.mcp === 'lee') {
+    const e = estadoPdf(r.pdf);
+    if (e) Object.assign(r, e);
   }
   if (r.mcp === 'lee' && item.recortado) Object.assign(r, { mcp: 'mal', motivo: `recortado a 8.000 caracteres sin query (tiene ${item.recortado})` });
   if (item.motivo) Object.assign(r, { motivo: item.motivo });
@@ -373,6 +375,13 @@ async function visitarEnlace(u, meta, { texto = '' } = {}) {
       return registrar({ ...base, url: u.href, tipo: 'error', host: u.host, nota: sinDatos(e.message) });
     }
   }
+  const d = destinoDeEnlace(u);
+  if (d.tipo === 'propio') {
+    const p = new URL(d.url);
+    if (p.origin === WEBCAMPUS) return visitarWc(p.pathname + p.search, base, { hijos: false });
+    return registrar({ ...base, url: d.url, tipo: 'pagina', host: p.host, mcp: { mcp: 'lee', tool: 'uade_enrollment_windows y demás (sitio de inscripciones)' } });
+  }
+  if (d.tipo === 'office') return registrar({ ...base, url: u.href, tipo: 'office', host: u.host, acceso: 'publico', mcp: { mcp: 'no' }, nota: 'documento Office (.docx/.xlsx): el MCP no lo lee' });
   const m = MAPA[`host:${u.host}`];
   return registrar({ ...base, url: u.href, tipo: 'externo', host: u.host, acceso: m?.acceso, mcp: m ? undefined : { mcp: 'fuera' }, nota: m?.nota ?? `sitio externo (${u.host}), no se contactó` });
 }
@@ -383,7 +392,7 @@ const urlsVistas = new Set();
 async function seguirCalendario(links, nivel, meta) {
   for (const l of links) {
     if (!/^https?:\/\/(www\.)?dre\.uade\.edu\.ar\/.+\.pdf$/i.test(l)) continue;
-    const reg = await visitarDre(l, { fuente: 'WebCampus', grupo: meta.grupo, titulo: `${meta.titulo} › ${decodeURIComponent(l.split('/').pop())}`, heredado: { mcp: 'lee', tool: meta.tool }, imagen: /inscripciones/.test(meta.tool) });
+    const reg = await visitarDre(l, { fuente: 'WebCampus', grupo: meta.grupo, titulo: `${meta.titulo} › ${decodeURIComponent(l.split('/').pop())}`, heredado: { mcp: 'lee', tool: meta.tool } });
     if (reg?.pdf?.links && nivel < 2) await seguirCalendario(reg.pdf.links, nivel + 1, meta);
   }
 }
@@ -485,9 +494,8 @@ async function visitarDre(url, meta) {
     const tipo = tipoDeBytes(res.body);
     const leido = DRE_LEIDOS.find(([re]) => re.test(u));
     const mcp = meta.heredado ?? (meta.fuente === 'WebCampus' && meta.titulo.startsWith('Banner') ? { mcp: 'lee', tool: 'webcampus_news link' } : leido ? { mcp: 'lee', tool: leido[1] } : undefined);
-    const imagen = meta.imagen ?? !!leido?.[2];
     const pdf = tipo === 'pdf' ? await infoPdf(res.body) : null;
-    const r = registrar({ ...meta, url: u, tipo, host: new URL(u).host, acceso: 'publico', pdf, mcp: mcp ?? { mcp: meta.mcpPorDefecto ?? 'no' }, imagen });
+    const r = registrar({ ...meta, url: u, tipo, host: new URL(u).host, acceso: 'publico', pdf, mcp: mcp ?? { mcp: meta.mcpPorDefecto ?? 'no' } });
     return r;
   } catch (e) {
     if (/10 MB/.test(e.message)) return registrar({ ...meta, url: u, tipo: 'pesado', host: new URL(u).host, acceso: 'publico', mcp: { mcp: meta.heredado ? 'mal' : 'no', tool: meta.heredado?.tool }, motivo: 'pesa más de 10 MB: el MCP no lo descarga' });
@@ -549,7 +557,7 @@ async function recorrerInscripciones() {
       try {
         const r = await get(u.pathname + u.search);
         const tipo = tipoDeBytes(r.bytes);
-        registrar({ ...meta, url: u.href, tipo, host: u.host, acceso: 'login', pdf: tipo === 'pdf' ? await infoPdf(r.bytes) : null, mcp: tipo === 'imagen' && pestana === 'menu2' ? { mcp: 'lee', tool: 'uade_enrollment_schedule (imagen)' } : tipo === 'imagen' && pestana === 'menuImportante' ? { mcp: 'mal', tool: 'uade_enrollment_guide', motivo: 'aviso en imagen: la guía manda el texto y descarta la imagen' } : { mcp: 'no' } });
+        registrar({ ...meta, url: u.href, tipo, host: u.host, acceso: 'login', pdf: tipo === 'pdf' ? await infoPdf(r.bytes) : null, mcp: tipo === 'imagen' && pestana === 'menu2' ? { mcp: 'lee', tool: 'uade_enrollment_schedule (imagen)' } : tipo === 'imagen' && pestana === 'menuImportante' ? { mcp: 'lee', tool: 'uade_enrollment_guide (imagen del aviso)' } : { mcp: 'no' } });
       } catch (e) { registrar({ ...meta, url: u.href, tipo: 'error', nota: sinDatos(e.message) }); }
       continue;
     }
@@ -640,12 +648,15 @@ meta.errores = errores;
 
 const dir = join(process.env.UADE_MCP_HOME ?? join(homedir(), '.uade-mcp'), 'inventario');
 mkdirSync(dir, { recursive: true, mode: 0o700 });
-const archivo = join(dir, `${FECHA}.json`);
+// Solo una corrida completa sirve de base para comparar: una parcial (--solo) haría parecer que lo
+// que no recorrió desapareció. Las parciales quedan aparte y no generan novedades.
+const completa = ['webcampus', 'inscripciones', 'publico', 'pia'].every((f) => solo.includes(f));
+const archivo = join(dir, completa ? `${FECHA}.json` : `${FECHA}-parcial.json`);
 // La corrida anterior más reciente (de otro día), antes de escribir la de hoy.
 const anteriores = readdirSync(dir).filter((f) => /^\d{4}-\d{2}-\d{2}\.json$/.test(f) && f < `${FECHA}.json`).sort();
 writeFileSync(archivo, JSON.stringify({ meta, items }, null, 2), { mode: 0o600 });
 console.error(`\nDetalle: ${archivo}`);
-if (anteriores.length) {
+if (completa && anteriores.length) {
   const anterior = JSON.parse(readFileSync(join(dir, anteriores.at(-1)), 'utf8'));
   const resumen = resumenCambios(compararInventarios(anterior, { meta, items }), anterior.meta, meta);
   writeFileSync(join(dir, `${FECHA}-novedades.md`), resumen, { mode: 0o600 });

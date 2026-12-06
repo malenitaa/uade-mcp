@@ -19,7 +19,7 @@ npm run build && node scripts/inventario.mjs
 - El detalle completo (huella de cada página) queda en `~/.uade-mcp/inventario/<fecha>.json`, fuera
   del repo: comparar dos de esos archivos muestra qué cambió UADE.
 - `--solo webcampus,inscripciones,publico,pia` recorre solo esas fuentes e imprime la tabla sin tocar
-  este archivo.
+  este archivo. Si no recorre las cuatro, el detalle queda como `<fecha>-parcial.json` y no se compara.
 - Lo que dice "lee mal" se mide, no se anota: PDF sin texto legible (`textoLegible`), PDF de más de
   10 MB, tabla de cuenta corriente que el parser no conoce (`parseCuenta().otras`), sección que
   `webcampus_section` recorta, banners sin texto alternativo. Una fila con acceso `?` es un ítem nuevo
