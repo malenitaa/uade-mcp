@@ -30,6 +30,63 @@ describe('guías enlazadas', () => {
   });
 });
 
+describe('guía detrás del acortador de UADE (Becas → "Más Becas")', () => {
+  const pagina = (link: string) => `<div id="ctl00_ContentPlaceHolderMain_pnl"><p>Beca al Mérito</p><a href="${link}">Más Becas</a></div>`;
+  const cliente = (html: string) => ({ get: async (p: string) => ({ url: new URL(p, 'https://www.webcampus.uade.edu.ar'), bytes: new TextEncoder().encode(html), html }) });
+
+  it('el link corto del contenido cuenta como guía posible', () => {
+    expect(guiasEnlazadas(pagina('https://comunicacion.short.gy/AAAAAA'))).toEqual(['https://comunicacion.short.gy/AAAAAA']);
+  });
+
+  it('si redirige a un PDF de dre.uade.edu.ar, se lee con el nombre del PDF y sin mandar cookies', async () => {
+    const { Secciones } = await import('../src/sources/webcampus/secciones.js');
+    const { pdfMinimo } = await import('./pdf-minimo.js');
+    const calls: { url: string; cookie: string | null }[] = [];
+    vi.stubGlobal('fetch', async (input: URL, init: RequestInit) => {
+      calls.push({ url: String(input), cookie: new Headers(init.headers).get('cookie') });
+      return new URL(input).hostname === 'comunicacion.short.gy'
+        ? new Response(null, { status: 302, headers: { location: 'https://dre.uade.edu.ar/guiabecas2031.pdf' } })
+        : new Response(pdfMinimo('0 0 0 rg 20 20 160 40 re f'), { headers: { 'content-type': 'application/pdf' } });
+    });
+    try {
+      const d = await new Secciones(cliente(pagina('https://comunicacion.short.gy/AAAAAA')) as never).consultar('becas');
+      expect('texto' in d && d.texto).toMatch(/^Beca al Mérito Más Becas\n\n\[Guía: guiabecas2031\.pdf\] \(PDF sin texto/);
+      expect(d.imagenes).toHaveLength(1);
+      expect(calls).toEqual([{ url: 'https://comunicacion.short.gy/AAAAAA', cookie: null }, { url: 'https://dre.uade.edu.ar/guiabecas2031.pdf', cookie: null }]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('si redirige a un sitio fuera del MCP, no se contacta ni se agrega nada', async () => {
+    const { Secciones } = await import('../src/sources/webcampus/secciones.js');
+    const calls: string[] = [];
+    vi.stubGlobal('fetch', async (input: URL) => {
+      calls.push(String(input));
+      return new Response(null, { status: 302, headers: { location: 'https://forms.gle/x' } });
+    });
+    try {
+      const d = await new Secciones(cliente(pagina('https://comunicacion.short.gy/AAAAAA')) as never).consultar('becas');
+      expect('texto' in d && d.texto).toBe('Beca al Mérito Más Becas');
+      expect(calls).toEqual(['https://comunicacion.short.gy/AAAAAA']);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('si redirige a dre.uade.edu.ar pero no a un PDF (un formulario .docx), no se agrega nada', async () => {
+    const { Secciones } = await import('../src/sources/webcampus/secciones.js');
+    vi.stubGlobal('fetch', async (input: URL) =>
+      new URL(input).hostname === 'comunicacion.short.gy' ? new Response(null, { status: 302, headers: { location: 'https://dre.uade.edu.ar/becas/formulario.docx' } }) : new Response('PK no es pdf'));
+    try {
+      const d = await new Secciones(cliente(pagina('https://comunicacion.short.gy/AAAAAA')) as never).consultar('becas');
+      expect('texto' in d && d.texto).toBe('Beca al Mérito Más Becas');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe('documento más pesado que el tope', () => {
   it('devuelve el link a WebCampus con el texto fijo, sin tirar ni inventar contenido', async () => {
     const { Secciones, TEXTO_DOCUMENTO_PESADO } = await import('../src/sources/webcampus/secciones.js');
