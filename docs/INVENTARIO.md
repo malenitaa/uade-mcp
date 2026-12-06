@@ -25,6 +25,24 @@ npm run build && node scripts/inventario.mjs
   `webcampus_section` recorta, banners sin texto alternativo. Una fila con acceso `?` es un ítem nuevo
   del menú que todavía no está en el mapa del script (`MAPA`): hay que clasificarlo.
 
+### Corrida semanal y novedades
+
+Cada corrida se compara con la anterior (`scripts/inventario-cambios.mjs`) y deja el resumen en
+`~/.uade-mcp/inventario/novedades.md` (y una copia `<fecha>-novedades.md`): primero lo nuevo que el
+script no conoce o que el MCP no lee, después lo que cambió (sitios nuevos enlazados, títulos nuevos,
+PDFs de otro tamaño, el MCP que pasa a leer mal) y lo que ya no está. Si la corrida tuvo errores, el
+resumen lo dice primero.
+
+Un agente de launchd (`~/Library/LaunchAgents/ar.uade-mcp.inventario.plist`) la corre los lunes a
+las 10 con `--semanal`: recorre todo y no toca este archivo. Si la Mac está dormida, corre al
+despertar. Usa el `dist/` y la rama que haya en `~/Developer/uade-mcp` en ese momento. Si Microsoft
+pide la clave o el segundo factor, la corrida falla con el error en `~/.uade-mcp/inventario/semanal.log`.
+
+```bash
+launchctl kickstart gui/$(id -u)/ar.uade-mcp.inventario                                  # correrla ahora
+launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/ar.uade-mcp.inventario.plist       # apagarla
+```
+
 ### Qué hace y qué no
 
 - Solo GET. WebCampus e Inscripciones van con el cliente del MCP (`dist/`), la sesión del llavero y

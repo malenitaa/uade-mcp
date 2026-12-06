@@ -3,6 +3,10 @@
 //
 //   npm run build && node scripts/inventario.mjs            # recorre todo y actualiza docs/INVENTARIO.md
 //   node scripts/inventario.mjs --solo webcampus,publico    # solo algunas fuentes (no toca el .md)
+//   node scripts/inventario.mjs --semanal                   # todo, sin tocar el .md (lo corre launchd)
+//
+// Cada corrida se compara con la anterior y deja el resumen de lo que cambió en
+// ~/.uade-mcp/inventario/novedades.md (y una copia con fecha).
 //
 // Solo lectura, siempre:
 // - WebCampus e Inscripciones van con el cliente del MCP (dist/), con la sesión del llavero y la misma
@@ -14,11 +18,12 @@
 //   cantidades), nunca valores: ni montos, ni notas, ni nombres, ni títulos de páginas personales.
 // El detalle completo queda en ~/.uade-mcp/inventario/<fecha>.json (fuera del repo); en el repo va
 // solo la tabla de docs/INVENTARIO.md, entre los marcadores <!-- inventario:inicio/fin -->.
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import * as cheerio from 'cheerio';
 import { getDocumentProxy } from 'unpdf';
+import { compararInventarios, resumenCambios } from './inventario-cambios.mjs';
 
 const dist = (p) => import(new URL(`../dist/${p}`, import.meta.url).href);
 const { WebCampusClient, WEBCAMPUS } = await dist('sources/webcampus/client.js');
@@ -636,8 +641,17 @@ meta.errores = errores;
 const dir = join(process.env.UADE_MCP_HOME ?? join(homedir(), '.uade-mcp'), 'inventario');
 mkdirSync(dir, { recursive: true, mode: 0o700 });
 const archivo = join(dir, `${FECHA}.json`);
+// La corrida anterior más reciente (de otro día), antes de escribir la de hoy.
+const anteriores = readdirSync(dir).filter((f) => /^\d{4}-\d{2}-\d{2}\.json$/.test(f) && f < `${FECHA}.json`).sort();
 writeFileSync(archivo, JSON.stringify({ meta, items }, null, 2), { mode: 0o600 });
 console.error(`\nDetalle: ${archivo}`);
+if (anteriores.length) {
+  const anterior = JSON.parse(readFileSync(join(dir, anteriores.at(-1)), 'utf8'));
+  const resumen = resumenCambios(compararInventarios(anterior, { meta, items }), anterior.meta, meta);
+  writeFileSync(join(dir, `${FECHA}-novedades.md`), resumen, { mode: 0o600 });
+  writeFileSync(join(dir, 'novedades.md'), resumen, { mode: 0o600 });
+  console.error(`Novedades desde el ${anterior.meta.fecha}: ${join(dir, 'novedades.md')}`);
+}
 
 const ETIQUETA = { lee: '✅ lee', mal: '🟡 lee mal', no: '❌ no lee', fuera: '⛔ fuera' };
 const ACCESO = { publico: 'público', login: 'igual para todos (login)', personal: 'personal', '?': '? (sin clasificar)', '—': '—' };
@@ -676,7 +690,9 @@ for (const [fuente, lista] of Object.entries(porFuente)) {
 }
 md += '\n<!-- inventario:fin -->';
 
-if (args.includes('--solo')) {
+if (args.includes('--semanal')) {
+  // Corrida programada: no toca el repo.
+} else if (args.includes('--solo')) {
   console.log(md);
 } else {
   const docPath = new URL('../docs/INVENTARIO.md', import.meta.url);
