@@ -44,7 +44,11 @@ export type Seccion = keyof typeof SECCIONES;
 const MAX_TEXTO = 8000;
 const MAX_GUIAS = 6;
 // Guías en PDF que una página de WebCampus enlaza: las propias (/Docs/…, con sesión) y las públicas
-// de dre.uade.edu.ar (talleres de AYUES, guía de ingreso), que se bajan sin cookies.
+// de dre.uade.edu.ar (talleres de AYUES, guía de ingreso), que se bajan sin cookies. También los links
+// del acortador de UADE Comunicación (Becas enlaza así su guía, "Más Becas"): se sigue la redirección
+// y solo se lee si termina en un PDF de dre.uade.edu.ar.
+const ACORTADOR = 'comunicacion.short.gy';
+const PDF_DRE = /^https:\/\/(www\.)?dre\.uade\.edu\.ar\/.+\.pdf$/i;
 export function guiasEnlazadas(html: string): string[] {
   const $ = cheerio.load(html);
   // Solo los links del contenido de la sección, no los del pie de página (que están en todas).
@@ -52,7 +56,7 @@ export function guiasEnlazadas(html: string): string[] {
     .map((_, a) => { try { return new URL($(a).attr('href')!, WEBCAMPUS); } catch { return null; } })
     .get()
     .filter((u): u is URL => !!u)
-    .filter((u) => (u.origin === WEBCAMPUS && /^\/Docs\/[^/]+\.pdf$/i.test(u.pathname)) || (/^(www\.)?dre\.uade\.edu\.ar$/i.test(u.hostname) && /\.pdf$/i.test(u.pathname)))
+    .filter((u) => (u.origin === WEBCAMPUS && /^\/Docs\/[^/]+\.pdf$/i.test(u.pathname)) || (/^(www\.)?dre\.uade\.edu\.ar$/i.test(u.hostname) && /\.pdf$/i.test(u.pathname)) || u.origin === `https://${ACORTADOR}`)
     .map((u) => (u.origin === WEBCAMPUS ? u.pathname : `https://${u.hostname}${u.pathname}`));
   return [...new Set(urls)].slice(0, MAX_GUIAS);
 }
@@ -117,9 +121,16 @@ export class Secciones {
     let { texto, imagenes } = esPdf ? await textoOImagenes((await leerPdf(r.bytes)).texto, r.bytes) : { texto: textoPagina(r.html), imagenes: undefined };
     if (!esPdf) {
       for (const guia of guiasEnlazadas(r.html)) {
-        const nombre = decodeURIComponent(guia.split('/').pop()!);
+        let nombre = decodeURIComponent(guia.split('/').pop()!);
         try {
-          const bytes = guia.startsWith('https://') ? (await safeFetch(guia)).body : (await this.client.get(guia)).bytes;
+          let bytes: Uint8Array;
+          if (guia.startsWith(`https://${ACORTADOR}/`)) {
+            // Si el link corto lleva a otro sitio (un formulario, una nota), no es una guía: se deja pasar.
+            const res = await safeFetch(guia, { redireccionAfuera: 'devolver' });
+            if (res.fueraDelMcp || !PDF_DRE.test(res.url.origin + res.url.pathname)) continue;
+            nombre = decodeURIComponent(res.url.pathname.split('/').pop()!);
+            bytes = res.body;
+          } else bytes = guia.startsWith('https://') ? (await safeFetch(guia)).body : (await this.client.get(guia)).bytes;
           const g = await textoOImagenes((await leerPdf(bytes)).texto, bytes);
           texto += `\n\n[Guía: ${nombre}] ${g.texto}`;
           if (g.imagenes?.length) imagenes = [...(imagenes ?? []), ...g.imagenes];
