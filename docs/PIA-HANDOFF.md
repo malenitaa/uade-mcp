@@ -57,13 +57,17 @@ Flujo de PIA tal como se observó (WebForms + UpdatePanels), paso por paso, en `
 
 ## Qué está trabado
 
-1. **401 en vivo.** Con el mismo link firmado que en el navegador funciona, el cliente HTTP recibe
-   `401` con `WWW-Authenticate: Basic realm="uade.edu.ar"`. Hipótesis, sin verificar: el navegador
-   manda algo que el cliente no manda. Candidatos: una cookie de dominio `.uade.edu.ar` que PIA
-   comparte con `inscripciones.uade.edu.ar` (el cliente de PIA arranca sin cookies: `memoryStore`),
-   o una credencial Basic que el navegador tiene guardada, o un header (`Referer`, `User-Agent`) que
-   el servidor exige. `uade-mcp doctor` tiene una prueba "PIA (buscador)" que avisa cuando hay ventana
-   abierta y PIA sigue rechazando: cuando pase a OK, esto quedó resuelto.
+1. **401 en vivo: es un cartel de usuario y clave (resuelto el 02/12/2026).** PIA responde
+   `401` con `WWW-Authenticate: Basic realm="uade.edu.ar"` porque pide usuario y clave de UADE por
+   autenticación Basic, aparte del login de Microsoft. En el navegador de la persona es el cartel
+   "Sign in" (o lo completa su gestor de contraseñas). No es una cookie ni un header: se probó con
+   `User-Agent`, `Referer` y repitiendo el pedido con las cookies que entrega PIA, y sigue en 401.
+   Consecuencias: el cliente HTTP (`pia_class_search`) y el navegador sin ventana no pueden entrar,
+   porque el MCP no tiene ni debe tener la clave; el único camino es la ventana visible, donde la
+   clave la escribe la persona. Observado ese día, sin repetir: en la ventana visible, `page.goto(link)`
+   falló enseguida con `ERR_INVALID_AUTH_CREDENTIALS` sin mostrar el cartel, y abrir el mismo link con
+   `window.open` desde la página de Inscripciones (como hace el sitio) sí entró. Falta confirmar si
+   eso rompe `llevarAFinalizar`, que entra con `page.goto`.
 2. **Solo se puede probar con una ventana de inscripción abierta.** Fuera de esas fechas PIA no
    muestra nada; el calendario está en `uade_enrollment_windows`.
 3. **El alta al carrito nunca se ejecutó desde código.** `btnCarritoAlta` → `btnConfirmarCarrito` →
