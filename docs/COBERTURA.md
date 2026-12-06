@@ -80,7 +80,7 @@ Leyenda: ✅ cubierto · 🟡 parcial · ⏳ pendiente · ⛔ fuera de alcance a
 | Aranceles | ✅ | `webcampus_section` |
 | Mis comprobantes | ✅ | `webcampus_section` |
 | Marcaciones (ingresos al edificio) | ✅ | `webcampus_section` |
-| Becas, Ayuda al estudiante (con los PDFs de talleres de AYUES), Deportes, Housing | ✅ | `webcampus_section` (sigue los PDFs públicos de `dre.uade.edu.ar` que enlaza la página) |
+| Becas, Ayuda al estudiante (con los PDFs de talleres de AYUES), Deportes, Housing | ✅ | `webcampus_section` (sigue los PDFs públicos de `dre.uade.edu.ar` que enlaza la página, también detrás del link corto `comunicacion.short.gy`: la guía de Becas) |
 | Wi-Fi (página y guías por sistema operativo) | ✅ | `webcampus_section` (wifi) |
 | Códigos de conducta y vestimenta, Compromiso UADE, Protocolo | ✅ | `webcampus_section` |
 | Números ante emergencias | ✅ | `webcampus_section emergencias`: el PDF está dibujado (trazos, sin texto ni fotos), así que va como imagen de sus páginas. Es el mismo camino que todo PDF sin texto legible en `webcampus_section`, `webcampus_news link=` y `uade_academic_calendar`: texto si se lee; si no, las fotos de un escaneo o las páginas dibujadas; si nada sale, un aviso con el link |
