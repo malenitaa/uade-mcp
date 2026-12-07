@@ -18,13 +18,14 @@
 //   cantidades), nunca valores: ni montos, ni notas, ni nombres, ni títulos de páginas personales.
 // El detalle completo queda en ~/.uade-mcp/inventario/<fecha>.json (fuera del repo); en el repo va
 // solo la tabla de docs/INVENTARIO.md, entre los marcadores <!-- inventario:inicio/fin -->.
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import * as cheerio from 'cheerio';
 import { getDocumentProxy } from 'unpdf';
 import { compararInventarios, resumenCambios } from './inventario-cambios.mjs';
 import { destinoDeEnlace, estadoPdf } from './inventario-clasificar.mjs';
+import { encabezadosCondicionales, fechasDelSitemap, modoDeCorrida, paginaSinCambios } from './inventario-liviano.mjs';
 
 const dist = (p) => import(new URL(`../dist/${p}`, import.meta.url).href);
 const { WebCampusClient, WEBCAMPUS } = await dist('sources/webcampus/client.js');
@@ -48,6 +49,15 @@ setRenovador(async () => (await iniciarSesion({ interactivo: false })).ok);
 const args = process.argv.slice(2);
 const solo = args.includes('--solo') ? args[args.indexOf('--solo') + 1].split(',') : ['webcampus', 'inscripciones', 'publico', 'pia'];
 const FECHA = new Date().toISOString().slice(0, 10);
+
+// ── Corrida liviana (scripts/inventario-liviano.mjs) ─────────────────────────
+// Con la última corrida completa a mano, lo que el servidor dice que no cambió se reusa sin bajarlo.
+const DIR = join(process.env.UADE_MCP_HOME ?? join(homedir(), '.uade-mcp'), 'inventario');
+const previas = existsSync(DIR) ? readdirSync(DIR).filter((f) => /^\d{4}-\d{2}-\d{2}\.json$/.test(f) && f < `${FECHA}.json`).sort() : [];
+const previa = previas.length ? JSON.parse(readFileSync(join(DIR, previas.at(-1)), 'utf8')) : null;
+const MODO = modoDeCorrida(FECHA, args, Boolean(previa));
+const previoPorUrl = new Map(MODO === 'liviano' ? previa.items.filter((i) => i.url).map((i) => [i.url, i]) : []);
+let reusados = 0;
 
 // ── Ritmo ─────────────────────────────────────────────────────────────────────
 const PAUSA_MS = { webcampus: 1500, inscripciones: 1500, publico: 1000 };
@@ -269,6 +279,7 @@ const items = [];
 function registrar(item) {
   const m = MAPA[item.clave] ?? (item.host && MAPA[`host:${item.host}`]) ?? null;
   const r = { fuente: item.fuente, grupo: item.grupo ?? null, titulo: item.titulo, url: item.url ? urlLimpia(item.url) : null, tipo: item.tipo, host: item.host ?? null, acceso: item.acceso ?? m?.acceso ?? '?', mcp: m?.mcp ?? 'no', tool: m?.tool ?? null, nota: item.nota ?? m?.nota ?? null, huella: item.huella ?? null, pdf: item.pdf ?? null };
+  for (const k of ['etag', 'modificado', 'lastmod']) if (item[k]) r[k] = item[k];
   if (item.mcp) Object.assign(r, item.mcp);
   if (!m && !item.mcp && /^(no seguido|bloqueado)$/.test(r.tipo)) r.mcp = 'fuera';
   if (r.acceso === '?' && r.tipo === 'externo') r.acceso = '—';
@@ -496,12 +507,17 @@ async function visitarDre(url, meta) {
   dreVistos.add(u);
   await turno('publico');
   try {
-    const res = await fetchPublico(u);
-    const tipo = tipoDeBytes(res.body);
     const leido = DRE_LEIDOS.find(([re]) => re.test(u));
     const mcp = meta.heredado ?? (meta.fuente === 'WebCampus' && meta.titulo.startsWith('Banner') ? { mcp: 'lee', tool: 'webcampus_news link' } : leido ? { mcp: 'lee', tool: leido[1] } : undefined);
+    const previo = previoPorUrl.get(urlLimpia(u));
+    const res = await fetchPublico(u, 0, previo?.pdf || previo?.tipo === 'office' ? encabezadosCondicionales(previo) : {});
+    if (res.noCambio) {
+      reusados++;
+      return registrar({ ...meta, url: u, tipo: previo.tipo, host: new URL(u).host, acceso: 'publico', pdf: previo.pdf, etag: previo.etag, modificado: previo.modificado, mcp: mcp ?? { mcp: meta.mcpPorDefecto ?? 'no' } });
+    }
+    const tipo = tipoDeBytes(res.body);
     const pdf = tipo === 'pdf' ? await infoPdf(res.body) : null;
-    const r = registrar({ ...meta, url: u, tipo, host: new URL(u).host, acceso: 'publico', pdf, mcp: mcp ?? { mcp: meta.mcpPorDefecto ?? 'no' } });
+    const r = registrar({ ...meta, url: u, tipo, host: new URL(u).host, acceso: 'publico', pdf, etag: res.etag, modificado: res.modificado, mcp: mcp ?? { mcp: meta.mcpPorDefecto ?? 'no' } });
     return r;
   } catch (e) {
     if (/10 MB/.test(e.message)) return registrar({ ...meta, url: u, tipo: 'pesado', host: new URL(u).host, acceso: 'publico', mcp: { mcp: meta.heredado ? 'mal' : 'no', tool: meta.heredado?.tool }, motivo: 'pesa más de 10 MB: el MCP no lo descarga' });
@@ -574,17 +590,18 @@ async function recorrerInscripciones() {
 }
 
 // ── Sitio oficial público ─────────────────────────────────────────────────────
-async function fetchPublico(raw, saltos = 0) {
+async function fetchPublico(raw, saltos = 0, condicional = {}) {
   const u = new URL(raw);
   if (u.protocol !== 'https:' || !PUBLICO_HOSTS.has(u.host)) throw new Error(`fuera del recorrido público: ${u.host}`);
   if (bloqueadoPor(u.href)) throw new Error(`lista negra: ${bloqueadoPor(u.href)}`);
   if (!permitidoPorRobots(u)) throw new Error('robots.txt no lo permite');
-  const res = await fetch(u, { headers: { 'user-agent': UA }, redirect: 'manual', signal: AbortSignal.timeout(30_000) });
-  if (res.status >= 300 && res.status < 400 && res.headers.get('location') && saltos < 5) { await res.body?.cancel(); await turno('publico'); return fetchPublico(new URL(res.headers.get('location'), u).href, saltos + 1); }
+  const res = await fetch(u, { headers: { 'user-agent': UA, ...condicional }, redirect: 'manual', signal: AbortSignal.timeout(30_000) });
+  if (res.status === 304) { await res.body?.cancel(); return { url: u, noCambio: true }; }
+  if (res.status >= 300 && res.status < 400 && res.headers.get('location') && saltos < 5) { await res.body?.cancel(); await turno('publico'); return fetchPublico(new URL(res.headers.get('location'), u).href, saltos + 1, condicional); }
   if (Number(res.headers.get('content-length') ?? 0) > 10 * 1024 * 1024) { await res.body?.cancel(); throw new Error('pesa más de 10 MB'); }
   const body = new Uint8Array(await res.arrayBuffer());
   if (res.status >= 400) throw new Error(`respondió ${res.status}`);
-  return { url: u, body, status: res.status, text: () => new TextDecoder().decode(body), ct: res.headers.get('content-type') ?? '' };
+  return { url: u, body, status: res.status, text: () => new TextDecoder().decode(body), ct: res.headers.get('content-type') ?? '', etag: res.headers.get('etag'), modificado: res.headers.get('last-modified') };
 }
 
 const robots = {};
@@ -621,8 +638,22 @@ async function recorrerPublico() {
   const elegidas = urls.filter((u) => { try { const x = new URL(u); return x.host === 'www.uade.edu.ar' && CRITERIO_PUBLICO.some((re) => re.test(x.pathname)); } catch { return false; } });
   if (!elegidas.includes('https://www.uade.edu.ar/')) elegidas.unshift('https://www.uade.edu.ar/');
   meta.sitemap.elegidas = elegidas.length;
+  const fechas = fechasDelSitemap(sm.text());
   let pdfs = 0;
   for (const url of elegidas) {
+    const path = new URL(url).pathname;
+    const previo = previoPorUrl.get(urlLimpia(url));
+    if (paginaSinCambios(previo, fechas.get(url))) {
+      // Misma fecha en el sitemap: la página se reusa; sus documentos se preguntan igual (el mismo link
+      // puede tener otro PDF adentro), pero sin bajarlos si no cambiaron.
+      reusados++;
+      registrar({ ...previo, mcp: { mcp: previo.mcp, tool: previo.tool } });
+      for (const d of previa.items.filter((i) => i.fuente === 'Sitio oficial' && i.grupo === 'documentos' && i.titulo.startsWith(`${path} ›`) && i.url)) {
+        if (pdfs++ >= 40) break;
+        await visitarDre(d.url, { fuente: 'Sitio oficial', grupo: 'documentos', titulo: d.titulo, heredado: d.mcp !== 'no' && d.tool === 'uade_website' ? { mcp: 'lee', tool: 'uade_website' } : undefined });
+      }
+      continue;
+    }
     await turno('publico');
     let res;
     try { res = await fetchPublico(url); } catch (e) { registrar({ fuente: 'Sitio oficial', titulo: new URL(url).pathname, url, tipo: bloqueadoPor(url) ? 'no seguido' : 'error', acceso: 'publico', mcp: bloqueadoPor(url) ? { mcp: 'fuera' } : undefined, nota: sinDatos(e.message) }); continue; }
@@ -633,7 +664,7 @@ async function recorrerPublico() {
       .map((h) => { try { return new URL(h, url); } catch { return null; } })
       .filter((x) => x && PUBLICO_HOSTS.has(x.host) && /\.(pdf|xlsx?|docx?)$/i.test(x.pathname)).map((x) => x.href))];
     h.documentos = docs.length;
-    registrar({ fuente: 'Sitio oficial', grupo: new URL(url).pathname.split('/')[1] || 'home', titulo: `${new URL(url).pathname} — ${titulo}`, url, tipo: 'pagina', host: 'www.uade.edu.ar', acceso: 'publico', huella: h, mcp: { mcp: 'lee', tool: 'uade_website' } });
+    registrar({ fuente: 'Sitio oficial', grupo: new URL(url).pathname.split('/')[1] || 'home', titulo: `${new URL(url).pathname} — ${titulo}`, url, tipo: 'pagina', host: 'www.uade.edu.ar', acceso: 'publico', huella: h, lastmod: fechas.get(url), mcp: { mcp: 'lee', tool: 'uade_website' } });
     // Los documentos que uade_website abre con la página son los que elige la misma función de la tool.
     const leeLaTool = new Set(textoSitio(res.text(), new URL(url).pathname).documentos);
     for (const d of docs.slice(0, 4)) { if (pdfs++ >= 40) break; await visitarDre(d, { fuente: 'Sitio oficial', grupo: 'documentos', titulo: `${new URL(url).pathname} › ${decodeURIComponent(d.split('/').pop())}`, heredado: leeLaTool.has(d) ? { mcp: 'lee', tool: 'uade_website' } : undefined }); }
@@ -646,13 +677,15 @@ function pia() {
 }
 
 // ── Salida ────────────────────────────────────────────────────────────────────
-const meta = { fecha: FECHA, fuentes: solo };
+const meta = { fecha: FECHA, fuentes: solo, modo: MODO };
 const errores = [];
 for (const [f, fn] of [['webcampus', recorrerWebCampus], ['inscripciones', recorrerInscripciones], ['publico', recorrerPublico], ['pia', pia]]) {
   if (!solo.includes(f)) continue;
   try { await fn(); } catch (e) { errores.push(`${f}: ${sinDatos(e.message)}`); console.error(`✗ ${f}: ${e.message}`); }
 }
 meta.errores = errores;
+meta.reusados = reusados;
+console.error(`Corrida ${MODO}${MODO === 'liviano' ? ` (${reusados} ítems reusados de la corrida del ${previa.meta.fecha}, sin bajarlos)` : ''}.`);
 
 const dir = join(process.env.UADE_MCP_HOME ?? join(homedir(), '.uade-mcp'), 'inventario');
 mkdirSync(dir, { recursive: true, mode: 0o700 });

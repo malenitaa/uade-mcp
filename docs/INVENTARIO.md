@@ -38,6 +38,12 @@ las 10 con `--semanal`: recorre todo y no toca este archivo. Si la Mac está dor
 despertar. Usa el `dist/` y la rama que haya en `~/Developer/uade-mcp` en ese momento. Si Microsoft
 pide la clave o el segundo factor, la corrida falla con el error en `~/.uade-mcp/inventario/semanal.log`.
 
+La primera semana de cada mes la corrida es completa; el resto, liviana (`scripts/inventario-liviano.mjs`):
+los PDFs y documentos públicos se piden con la huella de la corrida anterior y no se bajan si el
+servidor contesta que no cambiaron, y las páginas del sitio oficial se saltean si el sitemap les da la
+misma fecha. WebCampus no da esas señales y se recorre siempre. `--completo` y `--liviano` fuerzan uno u
+otro. En el sitio oficial pasa de unos 40 s a unos 12 s, con el mismo resultado.
+
 ```bash
 launchctl kickstart gui/$(id -u)/ar.uade-mcp.inventario                                  # correrla ahora
 launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/ar.uade-mcp.inventario.plist       # apagarla
