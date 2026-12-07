@@ -110,6 +110,7 @@ que responda en castellano rioplatense, con fechas dd/mm/aaaa y horas de 24 h.
 | `webcampus_schedule_planner` | Combina hasta 6 materias sin solapamientos, con filtros, ordenadas por menos días y huecos |
 | `pia_class_search` | Clases en PIA con vacantes y condiciones (en verificación: PIA rechaza el acceso fuera del navegador) |
 | `pia_prepare_enrollment` | Resumen exacto de una inscripción a materia o a previo: qué, cuándo, cuánto y si tiene baja |
+| `pia_pack_search` | Packs anuales que ofrece PIA para tu turno y año, con vacantes y las materias de cada pack (abre la ventana; usuario y clave los ponés vos en el cartel del navegador). No agrega nada al carrito |
 | `uade_open_enrollment_site` | Abre Inscripciones con tu sesión iniciada; la inscripción y el Finalizar los hacés vos |
 | `pia_add_to_cart` | Con el permiso `pia.carrito` (apagado por defecto): en esa ventana recorre PIA, te muestra en un diálogo la clase (o el examen previo) y sus condiciones y, si confirmás, lo agrega al carrito y te deja en la pantalla final: la del Resumen Arancelario para materias, la de Términos y Condiciones para previos (un Continuar antes de "Cálculo de Aranceles"). Nunca marca los términos ni aprieta Continuar o Finalizar: eso lo hacés vos |
 

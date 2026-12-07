@@ -50,6 +50,7 @@ interface Resultado {
 export const TOOLS_SIN_PRUEBA: Readonly<Record<string, string>> = {
   uade_refresh: 'borra la copia local; doctor no destruye nada',
   uade_open_enrollment_site: 'abre una ventana visible en la compu',
+  pia_pack_search: 'abre una ventana visible y PIA pide usuario y clave',
   email_compose_draft: 'abre Outlook en el navegador',
   planuade_import_transcript: 'arma un link; es puro y está testeado en planuade-link.test.ts',
   pia_prepare_enrollment: 'puro sobre oferta y ventanas; testeado en pia.test.ts',

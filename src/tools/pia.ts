@@ -1,4 +1,4 @@
-// pia_class_search y pia_prepare_enrollment (lectura), uade_open_enrollment_site (abre una ventana) y
+// pia_class_search y pia_prepare_enrollment (lectura), uade_open_enrollment_site y pia_pack_search (abren una ventana) y
 // pia_add_to_cart (escritura: permiso propio, confirmación de la persona por elicitation, y se detiene
 // en la pantalla final: Finalizar lo aprieta la persona).
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -11,6 +11,8 @@ import { ConfirmationError } from '../auth/confirm.js';
 import type { Page } from 'playwright-core';
 import { llevarAFinalizar } from '../sources/pia/navegador.js';
 import { llevarAFinalExamen } from '../sources/pia/navegador-examen.js';
+import { buscarPacks } from '../sources/pia/packs.js';
+import { ErrorDeUso } from '../error-de-uso.js';
 import { elegibilidad } from '../sources/planificador/elegibilidad.js';
 import { resumenClase, resumenPrevio } from '../sources/pia/alta.js';
 import { Pia } from '../sources/pia/index.js';
@@ -113,6 +115,27 @@ export function registerPiaTools(
       run(granted, 'pia.leer', async () => {
         await abrir();
         return 'Se abrió la ventana de Inscripciones con tu sesión. Elegí la ventana (materias o exámenes previos) → ¡INSCRIBITE!, buscá la materia, agregá la clase o el examen al carrito, confirmá, aceptá términos y condiciones y revisá la última pantalla (arancel y vencimiento) antes de apretar Finalizar.';
+      }),
+  );
+
+  server.registerTool(
+    'pia_pack_search',
+    {
+      title: 'Annual subject packs offered in PIA',
+      description:
+        'Opens the open "Packs" enrollment window in PIA in a visible browser window and searches the annual packs for a shift and academic year: each pack with its campus and free seats (vacantes), and the classes inside it (class number, subject, weekday, time, dates, term and how it is passed). PIA shows a browser "Sign in" box (UADE user and password) that the student completes; this server never sees it. Nothing is added to the cart. The pack contents are also in the enrollment schedule PDFs (uade_academic_calendar, topic inscripciones, filter pack) without signing in; use this tool for free seats and class numbers.',
+      inputSchema: {
+        shift: z.string().min(3).max(20).describe('e.g. MAÑANA, TARDE, NOCHE'),
+        year: z.number().int().min(1).max(4).describe('academic year of the pack, 1 to 4'),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    },
+    ({ shift, year }) =>
+      run(granted, 'pia.leer', async () => {
+        const ventana = (await ventanas()).find((v) => v.tipo === 'pack' && v.abierta && v.link);
+        if (!ventana?.link) throw new ErrorDeUso('No hay una ventana de inscripción a packs abierta ahora (mirá uade_enrollment_windows).');
+        const r = await buscarPacks(await pagina(), ventana.link, { turno: shift, anio: year });
+        return { ventana: ventana.nombre, ...r, nota: 'Nada se agregó al carrito. La ventana de PIA queda abierta.' };
       }),
   );
 
