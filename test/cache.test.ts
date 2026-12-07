@@ -41,6 +41,30 @@ describe('caché local cifrada', () => {
     await expect(c.get('x', 100, async () => { throw vencida; })).rejects.toThrow('No hay sesión');
   });
 
+  it('quien pide puede guardar por menos tiempo según lo que salió (por ejemplo, una respuesta con fallas)', async () => {
+    let t = 0;
+    const c = new Cache(join(mkdtempSync(join(tmpdir(), 'c-')), 'cache.enc'), memKeys(), true, () => t);
+    let pedidos = 0;
+    const pedir = () => c.get('cal', 10_000, async () => { pedidos++; return { fallas: pedidos === 1 }; }, (v) => (v.fallas ? 100 : 10_000));
+    await pedir();
+    t = 50;
+    expect((await pedir()).value.fallas).toBe(true); // dentro de los 100 ms
+    t = 150;
+    expect((await pedir()).value.fallas).toBe(false); // vencido antes: se volvió a pedir
+    t = 5_000;
+    await pedir();
+    expect(pedidos).toBe(2); // la buena dura los 10 s
+  });
+
+  it('lo guardado antes con fallas, por el tiempo largo, también se vuelve a pedir pasado el corto', async () => {
+    let t = 0;
+    const c = new Cache(join(mkdtempSync(join(tmpdir(), 'c-')), 'cache.enc'), memKeys(), true, () => t);
+    await c.get('cal', 10_000, async () => ({ fallas: true })); // versión vieja: sin ttlDe
+    t = 150;
+    const r = await c.get('cal', 10_000, async () => ({ fallas: false }), (v) => (v.fallas ? 100 : 10_000));
+    expect(r.value.fallas).toBe(false);
+  });
+
   it('con otra clave no se puede leer (y arranca vacía)', async () => {
     const file = join(mkdtempSync(join(tmpdir(), 'c-')), 'cache.enc');
     await new Cache(file, memKeys(), true).get('x', 10_000, async () => 'dato');

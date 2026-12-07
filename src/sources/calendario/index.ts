@@ -28,6 +28,8 @@ export interface DocumentoCalendario {
 }
 
 export { TEXTO_ILEGIBLE } from '../docs/legible.js';
+// Un PDF que no se pudo bajar o abrir (dos intentos): el texto empieza así y sigue con el motivo.
+export const NO_SE_PUDO_LEER = '(no se pudo leer este PDF';
 
 interface PdfLeido {
   texto: string;
@@ -49,6 +51,14 @@ export async function leerPdf(bytes: Uint8Array): Promise<PdfLeido> {
   const { text } = await extractText(pdf, { mergePages: true });
   return { texto: String(text).replace(/\s+/g, ' ').trim(), links: [...new Set(links)] };
 }
+
+async function bajar(url: string): Promise<Uint8Array> {
+  const res = await safeFetch(url);
+  if (res.status >= 400) throw new Error(`UADE respondió ${res.status}`);
+  return res.body;
+}
+
+export const fallo = (d: DocumentoCalendario): boolean => d.texto.startsWith(NO_SE_PUDO_LEER);
 
 function nombreDe(url: string): string {
   return decodeURIComponent(url.split('/').pop() ?? url).replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ');
@@ -74,14 +84,23 @@ export class Calendario {
       const url = item.url.replace(/^http:/, 'https:');
       if (vistos.has(url)) continue;
       vistos.add(url);
-      try {
-        const bytes = item.bytes ?? (await safeFetch(url)).body;
-        const pdf = await leerPdf(bytes);
-        docs.push({ url, nombre: nombreDe(url), nivel: item.nivel, ...(await textoOImagenes(pdf.texto.slice(0, MAX_TEXTO), bytes)) });
-        if (item.nivel < 2) for (const l of pdf.links) if (DRE.test(l)) cola.push({ url: l, nivel: item.nivel + 1 });
-      } catch {
-        docs.push({ url, nombre: nombreDe(url), nivel: item.nivel, texto: '(no se pudo leer este PDF)' });
+      let leido: { bytes: Uint8Array; pdf: PdfLeido } | null = null;
+      let motivo = '';
+      // dre a veces no contesta a la primera cuando se le piden varios PDFs seguidos: un reintento.
+      for (let intento = 0; intento < 2 && !leido; intento++) {
+        try {
+          const bytes = item.bytes && intento === 0 ? item.bytes : await bajar(url);
+          leido = { bytes, pdf: await leerPdf(bytes) };
+        } catch (e) {
+          motivo = (e as Error).message.slice(0, 120);
+        }
       }
+      if (!leido) {
+        docs.push({ url, nombre: nombreDe(url), nivel: item.nivel, texto: `${NO_SE_PUDO_LEER}: ${motivo}; está en el link)` });
+        continue;
+      }
+      docs.push({ url, nombre: nombreDe(url), nivel: item.nivel, ...(await textoOImagenes(leido.pdf.texto.slice(0, MAX_TEXTO), leido.bytes)) });
+      if (item.nivel < 2) for (const l of leido.pdf.links) if (DRE.test(l)) cola.push({ url: l, nivel: item.nivel + 1 });
     }
     this.cache.set(tema, { at: Date.now(), docs });
     return docs;
