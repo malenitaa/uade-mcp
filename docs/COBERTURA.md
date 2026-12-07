@@ -39,7 +39,7 @@ Leyenda: ✅ cubierto · 🟡 parcial · ⏳ pendiente · ⛔ fuera de alcance a
 | Asignaturas previas | ✅ | `webcampus_transcript`: por materia, cada acta (cursadas, exámenes, recursa, ausente, final desaprobado) y la "Fecha De Vencimiento" oficial de la regularidad de los finales pendientes (`uade_eligible_subjects` la usa en vez de calcular dos años) |
 | Exámenes previos (Excel de novedades) | ✅ | `webcampus_exam_schedule` |
 | Calendario académico (PDFs por sede y cuatrimestre) | ✅ | `uade_academic_calendar` |
-| Cronogramas de inscripción (PDFs) | ✅ | `uade_academic_calendar` (topic inscripciones). Los cinco PDFs de nivel 1 (info general, MRI, verano, previos, libres) están hechos en Illustrator con fuentes sin mapa de caracteres: pdf.js devuelve un código de control por letra y no hay forma de recuperar el texto (los glifos se llaman `gidNNNNN` hasta dentro de la fuente). Se detecta con `textoLegible` y se devuelven como imagen de sus páginas (pdf.js sobre `@napi-rs/canvas`, dependencia opcional); sin el módulo, con el link. Las listas de materias de nivel 2 (CV por sede, Progra MRI) sí tienen texto; con `query` (nombres de materia: las listas no traen la carrera) y `filter` (sede o tipo) vuelven solo los fragmentos alrededor de cada aparición, y los documentos sin apariciones solo con nombre y link |
+| Cronogramas de inscripción (PDFs) | ✅ | `uade_academic_calendar` (topic inscripciones). Los cinco PDFs de nivel 1 (info general, MRI, verano, previos, libres) están hechos en Illustrator con fuentes sin mapa de caracteres: pdf.js devuelve un código de control por letra y no hay forma de recuperar el texto (los glifos se llaman `gidNNNNN` hasta dentro de la fuente). Se detecta con `textoLegible` y se devuelven como imagen de sus páginas (pdf.js sobre `@napi-rs/canvas`, dependencia opcional); sin el módulo, con el link. Las listas de materias de nivel 2 (CV por sede, Progra MRI) sí tienen texto; con `query` (nombres de materia: las listas no traen la carrera) y `filter` (sede o tipo) vuelven solo los fragmentos alrededor de cada aparición, y los documentos sin apariciones solo con nombre y link. Los que son imagen o no se pudieron leer vuelven siempre, también con `query`: un PDF que falla se reintenta una vez y, si sigue fallando, viene con el motivo y el link, y la copia local de esa respuesta dura 10 min en vez de una semana |
 | Materias Regulares Intensivas (MRI) | ✅ | `webcampus_section` |
 | Carreras – Materias | ✅ | `webcampus_section` |
 | Información de Materias (programas, `MenuItemId=98`) | ✅ | `webcampus_course_program`: el programa oficial (PDF) de cualquier materia, por código o por nombre dentro del plan propio, sin pasar por los combos de Telerik: `Contenidos/DownloadPrograma.aspx?IdMateria=<código>&VieneDe=P` redirige al PDF (`EsVirtual=True` para la modalidad virtual). Con `query` vuelven las secciones enteras que la mencionan (bibliografía, evaluación, cronograma). La página de la sección en sí (combos) no se lee |
@@ -69,6 +69,7 @@ Leyenda: ✅ cubierto · 🟡 parcial · ⏳ pendiente · ⛔ fuera de alcance a
 | Buscar clases en PIA (vacantes, condiciones) | 🟡 | `pia_class_search`: mapeado a partir de un registro de red de la autora (búsqueda, materias, clases, carrito, pantalla de finalizar con el resumen arancelario). Parsers y cliente con tests sobre fixtures; en vivo PIA responde 401 (HTTP Basic, realm uade.edu.ar) al link firmado: falta identificar qué credencial manda el navegador |
 | Armar el cuatrimestre y ver la semana | ✅ | `uade_plan_next_term`: elegibilidad + oferta + combinaciones; `view` abre planuade.ar/misemana (datos en el fragmento), `file` deja HTML + `.ics` en `~/Downloads/uade-mcp`. Avisa si la programación publicada es la del cuatrimestre en curso. La misma página arma la semana sin MCP (pegando la Programación de Clases), con el mismo planificador portado a JS |
 | Qué puedo cursar / rendir | ✅ | `uade_eligible_subjects` (historial + correlativas de WebCampus) |
+| Packs anuales en PIA | ✅ | `pia_pack_search`: abre la ventana de packs como el sitio (`window.open`; el cartel de usuario y clave de PIA lo completa la persona), busca turno y año y abre la lupa de cada pack: vacantes y sus clases (número, materia, día, horario, fechas, cuatrimestre, régimen de evaluación). Nunca toca el carrito (test estático). Probado en vivo el 07/12/2026 y contra fixtures en un Chromium real |
 | Inscripción en PIA | 🟡 por diseño | `pia_prepare_enrollment` (resumen de materia o previo) + `uade_open_enrollment_site` (ventana con sesión) + `pia_add_to_cart` (permiso `pia.carrito`: recorre PIA en esa ventana, pide confirmación con lo que PIA muestra y agrega al carrito; materias → se detiene en la pantalla final con el Resumen Arancelario (`inscripcionespia`); exámenes previos → en "Terminos y Condiciones", un Continuar antes de "Cálculo de Aranceles" (`pia.uade.edu.ar`, otra app, probada en vivo el 02/11/2026)). Los términos, Continuar y Finalizar los aprieta la persona, siempre; no hay código que lo haga. Probado contra fixtures en un Chromium real |
 | Bajas y cambios | ⛔ | Decisión de producto |
 
@@ -80,7 +81,7 @@ Leyenda: ✅ cubierto · 🟡 parcial · ⏳ pendiente · ⛔ fuera de alcance a
 | Aranceles | ✅ | `webcampus_section` |
 | Mis comprobantes | ✅ | `webcampus_section` |
 | Marcaciones (ingresos al edificio) | ✅ | `webcampus_section` |
-| Becas, Ayuda al estudiante (con los PDFs de talleres de AYUES), Deportes, Housing | ✅ | `webcampus_section` (sigue los PDFs públicos de `dre.uade.edu.ar` que enlaza la página) |
+| Becas, Ayuda al estudiante (con los PDFs de talleres de AYUES), Deportes, Housing | ✅ | `webcampus_section` (sigue los PDFs públicos de `dre.uade.edu.ar` que enlaza la página, también detrás del link corto `comunicacion.short.gy`: la guía de Becas) |
 | Wi-Fi (página y guías por sistema operativo) | ✅ | `webcampus_section` (wifi) |
 | Códigos de conducta y vestimenta, Compromiso UADE, Protocolo | ✅ | `webcampus_section` |
 | Números ante emergencias | ✅ | `webcampus_section emergencias`: el PDF está dibujado (trazos, sin texto ni fotos), así que va como imagen de sus páginas. Es el mismo camino que todo PDF sin texto legible en `webcampus_section`, `webcampus_news link=` y `uade_academic_calendar`: texto si se lee; si no, las fotos de un escaneo o las páginas dibujadas; si nada sale, un aviso con el link |
@@ -96,6 +97,13 @@ Leyenda: ✅ cubierto · 🟡 parcial · ⏳ pendiente · ⛔ fuera de alcance a
 |---|---|---|
 | Borradores de mail (Outlook web) | ✅ | `email_compose_draft` (no envía) |
 | Leer mail, tareas de Teams | ⏳ | Depende de que UADE permita autorizar una app de Microsoft |
+
+### Sitio público (www.uade.edu.ar)
+
+| Sección | Estado | Cómo |
+|---|---|---|
+| Cronograma de becas, reinscripciones, preguntas frecuentes, pasantías, búsquedas laborales, intercambio, admisión, carreras | ✅ | `uade_website`: busca la página en el sitemap y la lee, con hasta 3 PDFs del sitio o de `dre.uade.edu.ar` (los que no tienen texto legible van como imagen). Si no coincide con WebCampus, vale WebCampus y la respuesta agrega "en uade.edu.ar indica …, mejor consultarlo" |
+| Modalidades de pago y otras páginas de pagos | ⛔ | La lista negra del MCP no deja pedirlas |
 
 ## Rol docente
 

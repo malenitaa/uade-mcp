@@ -83,11 +83,12 @@ export class Cache {
   }
 
   // Devuelve lo guardado si no venció; si no, lo pide, lo guarda y lo devuelve. `actualizado` es la
-  // hora en que se leyó de UADE (ISO), para que la respuesta diga qué tan fresco es.
-  async get<T>(key: string, ttl: number, fn: () => Promise<T>): Promise<{ value: T; actualizado: string }> {
+  // hora en que se leyó de UADE (ISO), para que la respuesta diga qué tan fresco es. `ttlDe` deja
+  // guardar por menos tiempo según lo que salió (una respuesta con partes que fallaron, por ejemplo).
+  async get<T>(key: string, ttl: number, fn: () => Promise<T>, ttlDe?: (value: T) => number): Promise<{ value: T; actualizado: string }> {
     if (this.enabled) {
       const hit = this.load()[key];
-      if (hit && this.now() - hit.at < hit.ttl) return { value: hit.value as T, actualizado: new Date(hit.at).toISOString() };
+      if (hit && this.now() - hit.at < (ttlDe ? Math.min(hit.ttl, ttlDe(hit.value as T)) : hit.ttl)) return { value: hit.value as T, actualizado: new Date(hit.at).toISOString() };
     }
     let value: T;
     try {
@@ -102,7 +103,7 @@ export class Cache {
     }
     const at = this.now();
     if (this.enabled) {
-      this.load()[key] = { at, ttl, value };
+      this.load()[key] = { at, ttl: ttlDe ? Math.min(ttl, ttlDe(value)) : ttl, value };
       // Lo vencido se conserva hasta 30 días como copia de respaldo; después se descarta.
       for (const [k, v] of Object.entries(this.data!)) if (at - v.at >= v.ttl + 30 * 24 * HORA) delete this.data![k];
       this.save();

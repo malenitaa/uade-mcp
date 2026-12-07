@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { Calendario, TEXTO_ILEGIBLE } from '../src/sources/calendario/index.js';
+import { Calendario, NO_SE_PUDO_LEER, TEXTO_ILEGIBLE } from '../src/sources/calendario/index.js';
 import { fragmentos } from '../src/sources/docs/fragmentos.js';
 import { registerCalendarioTools } from '../src/tools/calendario.js';
 
@@ -21,6 +21,34 @@ describe('Calendario.documentos', () => {
     expect(docs[0]!.texto).toContain('van 1 imagen de sus páginas'); // este recorte del PDF no trae ni los códigos de control
     expect(docs[0]!.imagenes).toHaveLength(1);
     expect(docs[0]!.imagenes![0]!.mimeType).toBe('image/png');
+  });
+});
+
+describe('Calendario.documentos: un PDF que falla', () => {
+  // Un índice con un link a otro PDF de dre; el PDF enlazado es el recorte ilegible de siempre.
+  const conUnLink = async (respuesta: (n: number) => Response) => {
+    const { pdfMinimo } = await import('./pdf-minimo.js');
+    let n = 0;
+    vi.stubGlobal('fetch', async () => respuesta(++n));
+    const indice = pdfMinimo('BT /F1 12 Tf 10 100 Td (CRONOGRAMA DE INSCRIPCIONES) Tj ET', undefined, 'https://dre.uade.edu.ar/asignaturasindividuales.pdf');
+    const client = { get: async () => ({ url: new URL('https://dre.uade.edu.ar/cronogramasUADE.pdf'), bytes: indice }) };
+    return { docs: await new Calendario(client as never).documentos('inscripciones'), pedidos: () => n };
+  };
+  const pdf = () => new Response(fx('cronos_inscrip_previos.pdf'), { headers: { 'content-type': 'application/pdf' } });
+
+  it('se reintenta una vez: si la segunda sale bien, el documento llega', async () => {
+    const r = await conUnLink((n) => (n === 1 ? new Response('caído', { status: 503 }) : pdf()));
+    expect(r.pedidos()).toBe(2);
+    expect(r.docs[1]!.nombre).toBe('asignaturasindividuales');
+    expect(r.docs[1]!.imagenes).toHaveLength(1);
+  });
+
+  it('si falla las dos veces, el documento dice por qué y trae su link', async () => {
+    const r = await conUnLink(() => new Response('caído', { status: 503 }));
+    expect(r.pedidos()).toBe(2);
+    expect(r.docs[1]!.texto.startsWith(NO_SE_PUDO_LEER)).toBe(true);
+    expect(r.docs[1]!.texto).toMatch(/503/);
+    expect(r.docs[1]!.url).toBe('https://dre.uade.edu.ar/asignaturasindividuales.pdf');
   });
 });
 
@@ -75,6 +103,16 @@ describe('uade_academic_calendar', () => {
     expect(todo.consulta).toBeUndefined();
     expect(todo.documentos[1]!.texto).toBe(LISTA_VERANO);
     expect(todo.documentos[2]!.texto).toContain('correlativas');
+  });
+
+  it('con query, un documento que no se pudo leer no se esconde: va con su aviso y su link', async () => {
+    const handler = registrar([
+      { url: 'https://dre.uade.edu.ar/asignaturasindividuales.pdf', nombre: 'asignaturasindividuales', nivel: 1, texto: `${NO_SE_PUDO_LEER}: UADE respondió 503)` },
+      { url: 'https://dre.uade.edu.ar/x.pdf', nombre: 'x', nivel: 1, texto: '(No pude sacar ni texto ni imágenes de este PDF: abrilo vos en el link)' },
+    ]);
+    const { documentos } = JSON.parse((await handler({ topic: 'inscripciones', query: 'cursada previa' })).content[0]!.text!) as { documentos: Doc[] };
+    expect(documentos[0]!.texto).toContain('503');
+    expect(documentos[1]!.texto).toContain('abrilo vos en el link');
   });
 
   it('las imágenes de los documentos van como contenido de imagen, no dentro del JSON', async () => {

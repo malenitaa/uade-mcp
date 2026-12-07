@@ -100,6 +100,7 @@ inscripciones.uade.edu.ar
 inscripcionespia.uade.edu.ar
 login.microsoftonline.com            (solo auth)
 dre.uade.edu.ar, www.dre.uade.edu.ar (PDFs públicos: calendario académico, cronogramas)
+www.uade.edu.ar                      (sitio público, sin cookies y solo GET: `uade_website`; la lista negra sigue valiendo, por ejemplo las páginas de pagos)
 graph.microsoft.com                  (fase Teams/mail, si UADE lo permite)
 teams.microsoft.com, teams.cloud.microsoft, *.office.net … (Teams web, dentro del navegador propio del MCP)
 api.github.com                       (opcional)
@@ -207,7 +208,7 @@ El cliente HTTP bloquea estas URLs por patrón, aunque haya un bug en otra parte
 | `webcampus_course_program` (✅, desde 0.7.0) | `Contenidos/DownloadPrograma.aspx?IdMateria=<código>&VieneDe=P&EsVirtual=False` redirige a `/Programas/<código>_<MATERIA> (PRESENCIAL)_<dd-mm-aaaa>.pdf` (nombre y fecha salen de ahí) para cualquier materia; sin `VieneDe=P`, página vacía; sin programa, `/Archivo404.aspx`. `leerPdf` + `textoOImagenes` (el camino común de PDFs). Con `query`, las secciones de la plantilla (`I. Objetivos` … `IX. Cronograma`) que la mencionan (`src/sources/webcampus/programas.ts`) |
 | `webcampus_course_calendar` (✅) | Planificación de cada aula (`/PlanificacionClases/MiSemana.aspx?IdAula=`): parciales, recuperatorio y final con fecha (día/mes/año). El "Mi Semana" general del menú (`Misemanasel.aspx`) falla en UADE y no se usa |
 | `webcampus_save_reminders` (✅, desde 0.5.0) | Las fechas de `webcampus_course_calendar` como `.ics` (`src/sources/webcampus/recordatorios.ts`: evento de día entero, UID estable por aula+fecha+tipo, alarma a las 9 del día anterior) guardado con `guardarEnSalida` en Downloads/uade-mcp. Escribe solo en el disco de la persona, como `webcampus_save_material`: sin permiso propio ni diálogo, nada viaja a UADE |
-| `uade_academic_calendar` (✅) | Menú 403/428 → `dre.uade.edu.ar/calendario.pdf` y `cronogramasUADE.pdf` → PDFs de detalle (2 niveles, máx. 20, caché 1 h). Algunos PDFs son solo imagen y no tienen texto |
+| `uade_academic_calendar` (✅) | Menú 403/428 → `dre.uade.edu.ar/calendario.pdf` y `cronogramasUADE.pdf` → PDFs de detalle (2 niveles, máx. 20). Algunos PDFs son solo imagen y no tienen texto. Cada PDF se baja hasta 2 veces; si falla igual, vuelve con `NO_SE_PUDO_LEER`, el motivo (p. ej. `UADE respondió 503`) y su link, también con `query`. Caché una semana, pero si algún PDF falló, 10 min (`ttlDe` de `Cache.get`, que acorta el tiempo según lo que salió y también vale para lo guardado antes) |
 | `email_compose_draft` (✅) | Borrador en Outlook web (deeplink de redacción) abierto en el navegador. No envía, no usa Graph, solo destinatarios @uade.edu.ar |
 | `webcampus_teachers` (✅) | Equipo docente de un aula. **Nunca** datos de compañeros (mail, legajo) |
 | `pia_buscar_asignaturas(texto?, sede?, turno?)` | Clases: docente, sede, horario, cupo |

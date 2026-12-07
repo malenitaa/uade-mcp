@@ -125,6 +125,7 @@ que responda en castellano rioplatense, con fechas dd/mm/aaaa y horas de 24 h.
 | `webcampus_schedule_planner` | Combina hasta 6 materias sin solapamientos, con filtros, ordenadas por menos días y huecos |
 | `pia_class_search` | Clases en PIA con vacantes y condiciones (en verificación: PIA rechaza el acceso fuera del navegador) |
 | `pia_prepare_enrollment` | Resumen exacto de una inscripción a materia o a previo: qué, cuándo, cuánto y si tiene baja |
+| `pia_pack_search` | Packs anuales que ofrece PIA para tu turno y año, con vacantes y las materias de cada pack (abre la ventana; usuario y clave los ponés vos en el cartel del navegador). No agrega nada al carrito |
 | `uade_open_enrollment_site` | Abre Inscripciones con tu sesión iniciada; la inscripción y el Finalizar los hacés vos |
 | `pia_add_to_cart` | Con el permiso `pia.carrito` (apagado por defecto): en esa ventana recorre PIA, te muestra en un diálogo la clase (o el examen previo) y sus condiciones y, si confirmás, lo agrega al carrito y te deja en la pantalla final: la del Resumen Arancelario para materias, la de Términos y Condiciones para previos (un Continuar antes de "Cálculo de Aranceles"). Nunca marca los términos ni aprieta Continuar o Finalizar: eso lo hacés vos |
 
@@ -140,8 +141,9 @@ que responda en castellano rioplatense, con fechas dd/mm/aaaa y horas de 24 h.
 | Tool | Qué devuelve |
 |---|---|
 | `webcampus_news` | Banners (con sus imágenes: cierres, feriados, cambios de horario), novedades, la agenda completa de eventos (charlas, talleres, con detalle) y lo que enlazan |
+| `uade_website` | El sitio público www.uade.edu.ar (cronograma de becas, reinscripciones, preguntas frecuentes, pasantías, intercambio, admisión): busca la página y la lee con sus PDFs. Si no coincide con WebCampus, vale WebCampus |
 | `webcampus_section` | Secciones informativas: normativa, guía del alumno, Wi-Fi, becas, MRI, optativas, admisión (SIA/ENI), códigos… Los PDFs sin texto legible (escaneados o dibujados, como emergencias) vuelven como imagen |
-| `uade_academic_calendar` | Calendario académico y cronogramas oficiales. Los cronogramas de inscripción (MRI, verano, previos, libres) tienen fuentes sin mapa de caracteres: vuelven como imagen de sus páginas. Con `query` (materias) y `filter` (sede o tipo) trae solo los fragmentos pertinentes de las listas de verano, no los 14 PDFs enteros |
+| `uade_academic_calendar` | Calendario académico y cronogramas oficiales. Los cronogramas de inscripción (MRI, verano, previos, libres, pack anual por año) tienen fuentes sin mapa de caracteres: vuelven como imagen de sus páginas. Con `query` (materias) y `filter` (sede o tipo) trae solo los fragmentos pertinentes de las listas de verano, no los ~15 PDFs enteros |
 
 **Utilidades**
 
@@ -253,6 +255,12 @@ no hace nada sin una clave que el repo no guarda: ver [docs/CI.md](docs/CI.md));
 cómo correrlo y termina bien. Se corre antes de cada versión.
 
 Documentación: [el pipeline, etapa por etapa](docs/CI.md) · [diseño](docs/DISENO.md) · [qué cubre](docs/COBERTURA.md) · [auditoría](docs/AUDITORIA.md).
+
+## Contribuir
+
+Issues y pull requests son bienvenidos: [CONTRIBUTING.md](CONTRIBUTING.md) dice cómo preparar el entorno y qué
+se pide en un PR. El proyecto sigue un [código de conducta](CODE_OF_CONDUCT.md). Las vulnerabilidades se
+reportan en privado: [SECURITY.md](SECURITY.md).
 
 ## Licencia
 

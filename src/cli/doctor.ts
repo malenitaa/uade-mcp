@@ -16,6 +16,7 @@ import { describirNavegador, elegirNavegador } from '../net/browser.js';
 import { elegibilidad } from '../sources/planificador/elegibilidad.js';
 import { planificar } from '../sources/planificador/index.js';
 import { Pia } from '../sources/pia/index.js';
+import { Sitio } from '../sources/sitio/index.js';
 import type { ClaseOfertada } from '../sources/webcampus/parse.js';
 import { bannersConImagenes, leerLink, MAX_BANNERS, MAX_BYTES_BANNER } from '../tools/novedades.js';
 import { imagenesDeAvisos } from '../tools/inscripciones.js';
@@ -51,6 +52,7 @@ interface Resultado {
 export const TOOLS_SIN_PRUEBA: Readonly<Record<string, string>> = {
   uade_refresh: 'borra la copia local; doctor no destruye nada',
   uade_open_enrollment_site: 'abre una ventana visible en la compu',
+  pia_pack_search: 'abre una ventana visible y PIA pide usuario y clave',
   email_compose_draft: 'abre Outlook en el navegador',
   planuade_import_transcript: 'arma un link; es puro y está testeado en planuade-link.test.ts',
   pia_prepare_enrollment: 'puro sobre oferta y ventanas; testeado en pia.test.ts',
@@ -292,6 +294,14 @@ export async function doctor(opciones: { json?: boolean } = {}): Promise<void> {
       return ilegibles.length ? ['aviso', `${resumen}; ilegibles: ${ilegibles.join(', ')}`] : [conTexto ? 'ok' : 'aviso', resumen];
     });
   }
+  // Sitio oficial: público, sin sesión. Se busca una página fija del sitemap y se la lee.
+  await push('sitio oficial', ['uade_website'], async () => {
+    const sitio = new Sitio();
+    const r = await sitio.buscar('cronograma de becas');
+    if (!r.length) return ['aviso', 'el sitemap no trae el cronograma de becas'];
+    const p = await sitio.pagina(r[0]!.pagina);
+    return [p.texto.length > 200 ? 'ok' : 'aviso', `${r.length} páginas encontradas; la primera con ${p.texto.length} caracteres y ${p.documentos.length} PDFs`];
+  });
   for (const s of Object.keys(SECCIONES) as Seccion[]) {
     await push(`sección: ${s}`, ['webcampus_section'], async () => {
       const d = await sec.consultar(s);

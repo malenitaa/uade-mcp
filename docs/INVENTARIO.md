@@ -19,11 +19,35 @@ npm run build && node scripts/inventario.mjs
 - El detalle completo (huella de cada página) queda en `~/.uade-mcp/inventario/<fecha>.json`, fuera
   del repo: comparar dos de esos archivos muestra qué cambió UADE.
 - `--solo webcampus,inscripciones,publico,pia` recorre solo esas fuentes e imprime la tabla sin tocar
-  este archivo.
+  este archivo. Si no recorre las cuatro, el detalle queda como `<fecha>-parcial.json` y no se compara.
 - Lo que dice "lee mal" se mide, no se anota: PDF sin texto legible (`textoLegible`), PDF de más de
   10 MB, tabla de cuenta corriente que el parser no conoce (`parseCuenta().otras`), sección que
   `webcampus_section` recorta, banners sin texto alternativo. Una fila con acceso `?` es un ítem nuevo
   del menú que todavía no está en el mapa del script (`MAPA`): hay que clasificarlo.
+
+### Corrida semanal y novedades
+
+Cada corrida se compara con la anterior (`scripts/inventario-cambios.mjs`) y deja el resumen en
+`~/.uade-mcp/inventario/novedades.md` (y una copia `<fecha>-novedades.md`): primero lo nuevo que el
+script no conoce o que el MCP no lee, después lo que cambió (sitios nuevos enlazados, títulos nuevos,
+PDFs de otro tamaño, el MCP que pasa a leer mal) y lo que ya no está. Si la corrida tuvo errores, el
+resumen lo dice primero.
+
+Un agente de launchd (`~/Library/LaunchAgents/ar.uade-mcp.inventario.plist`) la corre los lunes a
+las 10 con `--semanal`: recorre todo y no toca este archivo. Si la Mac está dormida, corre al
+despertar. Usa el `dist/` y la rama que haya en `~/Developer/uade-mcp` en ese momento. Si Microsoft
+pide la clave o el segundo factor, la corrida falla con el error en `~/.uade-mcp/inventario/semanal.log`.
+
+La primera semana de cada mes la corrida es completa; el resto, liviana (`scripts/inventario-liviano.mjs`):
+los PDFs y documentos públicos se piden con la huella de la corrida anterior y no se bajan si el
+servidor contesta que no cambiaron, y las páginas del sitio oficial se saltean si el sitemap les da la
+misma fecha. WebCampus no da esas señales y se recorre siempre. `--completo` y `--liviano` fuerzan uno u
+otro. En el sitio oficial pasa de unos 40 s a unos 12 s, con el mismo resultado.
+
+```bash
+launchctl kickstart gui/$(id -u)/ar.uade-mcp.inventario                                  # correrla ahora
+launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/ar.uade-mcp.inventario.plist       # apagarla
+```
 
 ### Qué hace y qué no
 

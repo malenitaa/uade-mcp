@@ -37,6 +37,7 @@ export const PRESUPUESTOS: Record<string, { args: Record<string, unknown>; ms: n
 export const SIN_MEDIR: Record<string, string> = {
   uade_login: 'abre una ventana de inicio de sesión',
   uade_open_enrollment_site: 'abre una ventana del navegador',
+  pia_pack_search: 'abre una ventana del navegador y PIA pide usuario y clave',
   pia_add_to_cart: 'maneja una ventana del navegador y un diálogo de confirmación',
   pia_class_search: 'necesita una ventana de inscripción abierta con link firmado a PIA',
   pia_prepare_enrollment: 'ídem pia_class_search',
@@ -48,5 +49,6 @@ export const SIN_MEDIR: Record<string, string> = {
   planuade_import_transcript: 'el plan de las fixtures es inventado y no está en el mapa de Plan UADE',
   webcampus_exam_schedule: 'necesita un Excel de exámenes previos, que no está en las fixtures',
   webcampus_schedule_planner: 'necesita la programación de varias materias; el planificador se mide en sus tests unitarios',
+  uade_website: 'lee www.uade.edu.ar en vivo, que no tiene fixtures',
   uade_tuition: 'lee el PDF de aranceles desde SharePoint, que no tiene fixtures',
 };
