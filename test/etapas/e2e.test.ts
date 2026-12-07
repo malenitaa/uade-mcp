@@ -6,16 +6,16 @@ import { levantar, WC, type Simulada } from './uade-simulada.js';
 
 vi.mock('@napi-rs/keyring', async () => (await import('./uade-simulada.js')).llaveroSimulado);
 
-// Las 35 tools, por los grupos del README. Agregar o sacar una tool obliga a pasar por acá.
+// Las 36 tools, por los grupos del README. Agregar o sacar una tool obliga a pasar por acá.
 const GRUPOS = {
   cursada: ['webcampus_terms', 'webcampus_current_courses', 'webcampus_attendance', 'webcampus_course_calendar', 'webcampus_save_reminders', 'webcampus_teachers', 'webcampus_course_materials', 'webcampus_save_material', 'webcampus_save_folder', 'teams_channel_news', 'webcampus_consultation_classes'],
   carrera: ['webcampus_transcript', 'uade_eligible_subjects', 'webcampus_exam_schedule', 'webcampus_course_program', 'planuade_import_transcript'],
-  inscripciones: ['uade_plan_next_term', 'uade_enrollment_windows', 'uade_enrollment_schedule', 'uade_enrollment_guide', 'webcampus_class_offering', 'webcampus_schedule_planner', 'pia_class_search', 'pia_prepare_enrollment', 'uade_open_enrollment_site', 'pia_add_to_cart'],
+  inscripciones: ['uade_plan_next_term', 'uade_enrollment_windows', 'uade_enrollment_schedule', 'uade_enrollment_guide', 'webcampus_class_offering', 'webcampus_schedule_planner', 'pia_class_search', 'pia_prepare_enrollment', 'uade_open_enrollment_site', 'pia_pack_search', 'pia_add_to_cart'],
   cuentaEInformacion: ['webcampus_account_balance', 'uade_tuition', 'webcampus_news', 'webcampus_section', 'uade_academic_calendar', 'uade_website'],
   utilidades: ['email_compose_draft', 'uade_refresh', 'uade_login'],
 };
 // Las que escriben en el disco de la persona o abren una ventana: no se anuncian como solo lectura.
-const NO_SOLO_LECTURA = ['webcampus_save_reminders', 'webcampus_save_material', 'webcampus_save_folder', 'planuade_import_transcript', 'uade_plan_next_term', 'uade_open_enrollment_site', 'pia_add_to_cart', 'email_compose_draft', 'uade_login'];
+const NO_SOLO_LECTURA = ['webcampus_save_reminders', 'webcampus_save_material', 'webcampus_save_folder', 'planuade_import_transcript', 'uade_plan_next_term', 'uade_open_enrollment_site', 'pia_pack_search', 'pia_add_to_cart', 'email_compose_draft', 'uade_login'];
 
 let s: Simulada;
 // Sesión vencida a pedido: WebCampus manda al login, como hace el sitio real.
@@ -34,10 +34,10 @@ describe('e2e: lo que el servidor anuncia', () => {
     expect(s.client.getInstructions()).toContain('uade_login');
   });
 
-  it('tools/list: las 35 tools, cada una con descripción, esquema y anotaciones', async () => {
+  it('tools/list: las 36 tools, cada una con descripción, esquema y anotaciones', async () => {
     const { tools } = await s.client.listTools();
     const esperadas = Object.values(GRUPOS).flat();
-    expect(esperadas).toHaveLength(35);
+    expect(esperadas).toHaveLength(36);
     expect(tools.map((t) => t.name).sort()).toEqual([...esperadas].sort());
     for (const t of tools) {
       expect(t.description?.length, t.name).toBeGreaterThan(10);

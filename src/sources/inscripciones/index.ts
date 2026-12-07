@@ -15,11 +15,11 @@ const clean = (s: string | undefined): string => (s ?? '').replace(/\s+/g, ' ').
 export interface VentanaInscripcion {
   sede: string | null;
   nombre: string;
-  tipo: 'inscripcion' | 'examenes' | 'bajas_o_cambios' | 'otro';
+  tipo: 'inscripcion' | 'pack' | 'examenes' | 'bajas_o_cambios' | 'otro';
   abierta: boolean;
   desde: string | null; // ISO, con hora si la hay (yyyy-mm-ddThh:mm)
   hasta: string | null;
-  // Link firmado a PIA (data-linkid) de una ventana abierta (materias: inscripcionespia; exámenes:
+  // Link firmado a PIA (data-linkid) de una ventana abierta (materias y packs: inscripcionespia; exámenes:
   // pia.uade.edu.ar). Lleva la sesión de PIA: las tools lo usan por dentro y no lo devuelven al modelo.
   link?: string;
 }
@@ -57,7 +57,7 @@ export function parseVentanas(html: string): VentanaInscripcion[] {
     if (!nombre) return;
     const link = $(p).find('[data-tipolink]').first();
     const tipoLink = link.attr('data-tipolink') ?? '';
-    const tipo = tipoLink === 'InscripcionAsignatura' ? 'inscripcion' : tipoLink === 'InscripcionExamen' || /^ex[aá]menes/i.test(nombre) ? 'examenes' : tipoLink === 'CambioAsignaturaPack' || /^bajas?\b/i.test(nombre) ? 'bajas_o_cambios' : 'otro';
+    const tipo = tipoLink === 'InscripcionAsignatura' ? 'inscripcion' : tipoLink === 'InscripcionComboRegular' ? 'pack' : tipoLink === 'InscripcionExamen' || /^ex[aá]menes/i.test(nombre) ? 'examenes' : tipoLink === 'CambioAsignaturaPack' || /^bajas?\b/i.test(nombre) ? 'bajas_o_cambios' : 'otro';
     const v: VentanaInscripcion = {
       sede,
       nombre,
@@ -66,7 +66,7 @@ export function parseVentanas(html: string): VentanaInscripcion[] {
       desde: fechaHora(clean($(p).find('.desde').text())),
       hasta: fechaHora(clean($(p).find('.hasta').text())),
     };
-    const href = tipo === 'inscripcion' ? linkPia(link.attr('data-linkid'), PIA) : tipo === 'examenes' ? linkPia(link.attr('data-linkid'), PIA_EXAMEN) : undefined;
+    const href = tipo === 'inscripcion' || tipo === 'pack' ? linkPia(link.attr('data-linkid'), PIA) : tipo === 'examenes' ? linkPia(link.attr('data-linkid'), PIA_EXAMEN) : undefined;
     if (href) v.link = href;
     out.push(v);
   });

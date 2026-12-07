@@ -37,6 +37,7 @@ export const PRESUPUESTOS: Record<string, { args: Record<string, unknown>; ms: n
 export const SIN_MEDIR: Record<string, string> = {
   uade_login: 'abre una ventana de inicio de sesión',
   uade_open_enrollment_site: 'abre una ventana del navegador',
+  pia_pack_search: 'abre una ventana del navegador y PIA pide usuario y clave',
   pia_add_to_cart: 'maneja una ventana del navegador y un diálogo de confirmación',
   pia_class_search: 'necesita una ventana de inscripción abierta con link firmado a PIA',
   pia_prepare_enrollment: 'ídem pia_class_search',
