@@ -35,6 +35,7 @@ const { leerPdf } = await dist('sources/calendario/index.js');
 const { textoLegible, textoOImagenes } = await dist('sources/docs/legible.js');
 const { imagenesDePdf } = await dist('sources/docs/pdf-imagenes.js');
 const { textoPagina, guiasEnlazadas } = await dist('sources/webcampus/secciones.js');
+const { textoSitio } = await dist('sources/sitio/index.js');
 const { parseCuenta } = await dist('sources/webcampus/parse.js');
 const { parseHome } = await dist('sources/webcampus/novedades.js');
 const { setRenovador } = await dist('net/session.js');
@@ -79,7 +80,7 @@ const MAPA = {
   'menu:225': { acceso: 'login', mcp: 'lee', tool: 'webcampus_section compromiso_uade' },
   'menu:513': { acceso: 'login', mcp: 'lee', tool: 'webcampus_section codigo_vestimenta' },
   'menu:368': { acceso: 'login', mcp: 'lee', tool: 'webcampus_section protocolo_intervencion' },
-  'menu:5': { acceso: 'publico', mcp: 'fuera', nota: 'sitio institucional (recorrido aparte, sin sesión)' },
+  'menu:5': { acceso: 'publico', mcp: 'lee', tool: 'uade_website', nota: 'sitio institucional (recorrido aparte, sin sesión)' },
   'menu:288': { acceso: 'personal', mcp: 'fuera', nota: 'Outlook; solo borradores con email_compose_draft' },
   'menu:6': { acceso: 'personal', mcp: 'fuera', nota: 'portal de CV' },
   'menu:14': { acceso: 'login', mcp: 'fuera', nota: 'biblioteca' },
@@ -146,6 +147,7 @@ const MAPA = {
   'host:teams.microsoft.com': { acceso: 'personal', mcp: 'lee', tool: 'teams_channel_news (experimental)' },
   'host:uadeeduar.sharepoint.com': { acceso: 'login', mcp: 'lee', tool: 'webcampus_course_materials' },
   'host:help.uade.edu.ar': { acceso: 'login', mcp: 'fuera', nota: 'aplicación aparte con su propia sesión' },
+  'host:www.uade.edu.ar': { acceso: 'publico', mcp: 'lee', tool: 'uade_website' },
   'host:comunicacion.short.gy': { acceso: 'publico', mcp: 'lee', tool: 'webcampus_news link' },
 };
 
@@ -380,6 +382,10 @@ async function visitarEnlace(u, meta, { texto = '' } = {}) {
     const p = new URL(d.url);
     if (p.origin === WEBCAMPUS) return visitarWc(p.pathname + p.search, base, { hijos: false });
     return registrar({ ...base, url: d.url, tipo: 'pagina', host: p.host, mcp: { mcp: 'lee', tool: 'uade_enrollment_windows y demás (sitio de inscripciones)' } });
+  }
+  if (d.tipo === 'sitio') {
+    if (bloqueadoPor(d.url)) return registrar({ ...base, url: d.url, tipo: 'no seguido', host: u.host, acceso: 'publico', mcp: { mcp: 'fuera' }, nota: `lista negra del MCP: ${bloqueadoPor(d.url)}` });
+    return registrar({ ...base, url: d.url, tipo: 'pagina', host: u.host, acceso: 'publico', mcp: { mcp: 'lee', tool: 'uade_website' }, nota: 'página del sitio oficial (el recorrido público la visita aparte si entra en el criterio)' });
   }
   if (d.tipo === 'office') return registrar({ ...base, url: u.href, tipo: 'office', host: u.host, acceso: 'publico', mcp: { mcp: 'no' }, nota: 'documento Office (.docx/.xlsx): el MCP no lo lee' });
   const m = MAPA[`host:${u.host}`];
@@ -619,7 +625,7 @@ async function recorrerPublico() {
   for (const url of elegidas) {
     await turno('publico');
     let res;
-    try { res = await fetchPublico(url); } catch (e) { registrar({ fuente: 'Sitio oficial', titulo: new URL(url).pathname, url, tipo: 'error', acceso: 'publico', nota: sinDatos(e.message) }); continue; }
+    try { res = await fetchPublico(url); } catch (e) { registrar({ fuente: 'Sitio oficial', titulo: new URL(url).pathname, url, tipo: bloqueadoPor(url) ? 'no seguido' : 'error', acceso: 'publico', mcp: bloqueadoPor(url) ? { mcp: 'fuera' } : undefined, nota: sinDatos(e.message) }); continue; }
     const $ = cheerio.load(res.text());
     const titulo = sinDatos(($('title').first().text() || $('h1').first().text()).split('|')[0]) || new URL(url).pathname;
     const h = huella(res.text(), url, { personal: false });
@@ -627,8 +633,10 @@ async function recorrerPublico() {
       .map((h) => { try { return new URL(h, url); } catch { return null; } })
       .filter((x) => x && PUBLICO_HOSTS.has(x.host) && /\.(pdf|xlsx?|docx?)$/i.test(x.pathname)).map((x) => x.href))];
     h.documentos = docs.length;
-    registrar({ fuente: 'Sitio oficial', grupo: new URL(url).pathname.split('/')[1] || 'home', titulo: `${new URL(url).pathname} — ${titulo}`, url, tipo: 'pagina', host: 'www.uade.edu.ar', acceso: 'publico', huella: h, mcp: { mcp: 'no' }, nota: 'www.uade.edu.ar no está en la allowlist del MCP' });
-    for (const d of docs.slice(0, 4)) { if (pdfs++ >= 40) break; await visitarDre(d, { fuente: 'Sitio oficial', grupo: 'documentos', titulo: `${new URL(url).pathname} › ${decodeURIComponent(d.split('/').pop())}` }); }
+    registrar({ fuente: 'Sitio oficial', grupo: new URL(url).pathname.split('/')[1] || 'home', titulo: `${new URL(url).pathname} — ${titulo}`, url, tipo: 'pagina', host: 'www.uade.edu.ar', acceso: 'publico', huella: h, mcp: { mcp: 'lee', tool: 'uade_website' } });
+    // Los documentos que uade_website abre con la página son los que elige la misma función de la tool.
+    const leeLaTool = new Set(textoSitio(res.text(), new URL(url).pathname).documentos);
+    for (const d of docs.slice(0, 4)) { if (pdfs++ >= 40) break; await visitarDre(d, { fuente: 'Sitio oficial', grupo: 'documentos', titulo: `${new URL(url).pathname} › ${decodeURIComponent(d.split('/').pop())}`, heredado: leeLaTool.has(d) ? { mcp: 'lee', tool: 'uade_website' } : undefined }); }
   }
 }
 
