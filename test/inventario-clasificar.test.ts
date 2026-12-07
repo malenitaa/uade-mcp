@@ -26,6 +26,10 @@ describe('inventario: a dónde lleva un link', () => {
     expect(destinoDeEnlace(new URL('https://www.dre.uade.edu.ar/becas/vigente/Instructivo%20de%20Beca.docx'))).toEqual({ tipo: 'office', url: 'https://www.dre.uade.edu.ar/becas/vigente/Instructivo%20de%20Beca.docx' });
     expect(destinoDeEnlace(new URL('https://www.dre.uade.edu.ar/becas/vigente/Planilla.xlsx'))).toMatchObject({ tipo: 'office' });
   });
+  it('www.uade.edu.ar es el sitio oficial, que lee uade_website (aunque el link venga por http)', () => {
+    expect(destinoDeEnlace(new URL('https://www.uade.edu.ar/acerca-de-uade/uade-hub'))).toEqual({ tipo: 'sitio', url: 'https://www.uade.edu.ar/acerca-de-uade/uade-hub' });
+    expect(destinoDeEnlace(new URL('http://www.uade.edu.ar/'))).toEqual({ tipo: 'sitio', url: 'https://www.uade.edu.ar/' });
+  });
   it('un sitio de terceros sigue siendo externo', () => {
     expect(destinoDeEnlace(new URL('https://www.instagram.com/x/'))).toEqual({ tipo: 'externo', url: 'https://www.instagram.com/x/' });
   });

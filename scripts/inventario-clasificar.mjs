@@ -11,14 +11,16 @@ export function estadoPdf(pdf) {
 // Sitios que leen las tools del MCP con la sesión de la persona.
 const PROPIOS = new Set(['www.webcampus.uade.edu.ar', 'inscripciones.uade.edu.ar']);
 const DRE = new Set(['dre.uade.edu.ar', 'www.dre.uade.edu.ar']);
+// El sitio oficial: lo lee uade_website, sin sesión.
+const SITIO = 'www.uade.edu.ar';
 
 // A dónde lleva un link que no es de WebCampus ni un PDF: un sitio propio (aunque venga por http),
-// un documento Office de dre (formularios e instructivos de becas) o un sitio externo.
+// el sitio oficial, un documento Office de dre (formularios e instructivos de becas) o un sitio externo.
 export function destinoDeEnlace(u) {
-  if (PROPIOS.has(u.hostname)) {
+  if (PROPIOS.has(u.hostname) || u.hostname === SITIO) {
     const https = new URL(u.href);
     https.protocol = 'https:';
-    return { tipo: 'propio', url: https.href };
+    return { tipo: PROPIOS.has(u.hostname) ? 'propio' : 'sitio', url: https.href };
   }
   if (DRE.has(u.hostname) && /\.(docx?|xlsx?)$/i.test(u.pathname)) return { tipo: 'office', url: u.href };
   return { tipo: 'externo', url: u.href };
