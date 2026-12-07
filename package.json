@@ -12,7 +12,7 @@
   ],
   "notasDeVersion": {
     "version": "0.8.0",
-    "cambios": "El MCP ahora avisa cuando hay una versión nueva y qué cambia: le pregunta a npm cuál es la última, a lo sumo una vez por día y sin mandar ningún dato tuyo. Nunca se actualiza solo. Se apaga con UADE_MCP_AVISO_VERSION=0.",
+    "cambios": "Avisa cuando hay una versión nueva (le pregunta a npm, a lo sumo una vez por día y sin mandar datos tuyos; nunca se actualiza solo; se apaga con UADE_MCP_AVISO_VERSION=0). Lee el sitio público de UADE, muestra los packs anuales de PIA con sus materias y vacantes, y lee mejor los PDFs de cronogramas.",
     "seguridad": false
   },
   "homepage": "https://planuade.ar/mcp",
