@@ -154,7 +154,9 @@ leen de SharePoint, Teams o PIA, que no tienen fixtures. Están listadas con su 
 
 **Pregunta:** ¿hay una vulnerabilidad conocida en lo que se instala, o se coló un dato sensible?
 
-`scripts/revisar.mjs` cierra con `npm audit --omit=dev` y con una búsqueda de cookies de sesión,
+`scripts/revisar.mjs` cierra con dos `npm audit`: `--omit=dev` frena por cualquier vulnerabilidad en
+lo que se publica, y `--audit-level=high` frena por una alta o crítica también en las de desarrollo
+(las moderadas de desarrollo quedan como alerta de Dependabot). Después, una búsqueda de cookies de sesión,
 claves privadas y tokens en lo que estás por commitear (en GitHub, en todo el repo). En tu compu
 suma los patrones de `~/.uade-mcp/datos-personales.txt` (tu legajo, tu nombre), que nunca se suben.
 
