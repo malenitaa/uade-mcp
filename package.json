@@ -76,7 +76,7 @@
     "write-excel-file": "4.1.1"
   },
   "optionalDependencies": {
-    "@napi-rs/canvas": "1.1.1"
+    "@napi-rs/canvas": "1.2.1"
   },
   "overrides": {
     "css-what": "^8.1.0"
