@@ -139,6 +139,13 @@ describe('parsers de "Terminos y Condiciones" y "Cálculo de Aranceles"', () => 
     expect(parseTerminosExamen(fx('terminos.html').replace('type="checkbox"', 'type="checkbox" checked')).aceptado).toBe(true);
     expect(() => parseTerminosExamen('<html><body><p>Hola</p><input type="checkbox" /></body></html>')).toThrow(PageChangedError);
   });
+  it('términos: el id de la tilde es un dato de la página, nunca parte de un selector', () => {
+    const pagina = (id: string) => `<form><input type="checkbox" id='${id}' checked><label for='${id}'>Acepto</label></form>`;
+    const anidado = `x"]${':not('.repeat(50_000)}a${')'.repeat(50_000)}[a="`; // desborda la pila de css-what < 8.1 (GHSA-2xp8-p559-r942)
+    for (const id of ['chk', 'x"]', anidado]) expect(parseTerminosExamen(pagina(id)).aceptado).toBe(true);
+    // Un label sin for no es el de una tilde sin id.
+    expect(() => parseTerminosExamen('<div><input type="checkbox"></div><label>Acepto</label>')).toThrow(PageChangedError);
+  });
   it('tipo, período y plan de cuotas; sabe si el botón Finalizar está, sin tocarlo', () => {
     const r = parseArancelExamen(fx('arancel.html'));
     expect(r.aranceles[0]).toMatchObject({ tipo: 'DERECHO A EXAMEN', planDeCuotas: 'EXAMEN PREVIO 2DO CUATR - FICTICIO' });

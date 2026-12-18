@@ -323,7 +323,9 @@ export interface TerminosExamen {
 
 export function parseTerminosExamen(html: string): TerminosExamen {
   const $ = cheerio.load(html);
-  const tilde = $('input[type=checkbox]').filter((_, i) => /acepto/i.test($(i).parent().text() + $(`label[for="${$(i).attr('id')}"]`).text())).first();
+  // El id sale de la página: se compara como texto, no se arma un selector con él.
+  const etiqueta = (id?: string) => (id ? $('label').filter((_, l) => $(l).attr('for') === id).text() : '');
+  const tilde = $('input[type=checkbox]').filter((_, i) => /acepto/i.test($(i).parent().text() + etiqueta($(i).attr('id')))).first();
   if (!tilde.length) throw new PageChangedError('términos y condiciones de PIA (exámenes)', $.html());
   $('script, style, input, a, button').remove();
   const texto = clean($('body').text())
