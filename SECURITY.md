@@ -60,6 +60,12 @@ La auditoría completa (hallazgos, controles OWASP, NIST y ISO 27001, riesgos ac
   en staging, no incluye ni respeta `npm-shrinkwrap.json`, así que `npx -y uade-mcp` fija las
   dependencias directas (versión exacta en `package.json`) pero resuelve las transitivas al instalar.
   `npm audit` corre en cada commit y en CI.
+- **Aviso conocido al instalar:** `npm audit` en una carpeta con `uade-mcp` instalado muestra 5 avisos
+  moderados por una sola falla de `css-what` ([GHSA-2xp8-p559-r942](https://github.com/advisories/GHSA-2xp8-p559-r942)),
+  que llega a través de `cheerio`: un selector CSS con muchísimos niveles anidados desborda la pila. En el
+  repo está corregida con `overrides`, pero npm ignora los `overrides` de un paquete instalado como
+  dependencia. El MCP no arma selectores con datos de las páginas ni de quien lo usa
+  (`src/sources/pia/parse.ts`, `test/pia-examen-navegador.test.ts`). Se va cuando `cheerio` se actualice.
 
 ## Lo que queda fuera de estas garantías
 
