@@ -39,6 +39,24 @@ describe('caché local cifrada', () => {
     expect((await new Cache(file, keys, true).get('historial', 1e9, async () => 'nada')).value).toBe('nada');
   });
 
+  it('el primer pedido de todos (todavía sin clave) tampoco se guarda si hubo un logout en el medio, ni cae en la copia de quien entra después', async () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'c-')), 'cache.enc');
+    const keys = memKeys();
+    const abierto = new Cache(file, keys, true);
+    await abierto.get('historial', 1e9, async () => { new Cache(file, keys, true).destroy(); return 'DATOS DE A'; });
+    expect((await new Cache(file, keys, true).get('historial', 1e9, async () => 'nada')).value).toBe('nada');
+
+    const file2 = join(mkdtempSync(join(tmpdir(), 'c-')), 'cache.enc');
+    const keys2 = memKeys();
+    const abierto2 = new Cache(file2, keys2, true);
+    await abierto2.get('historial', 1e9, async () => {
+      new Cache(file2, keys2, true).destroy(); // logout de A
+      await new Cache(file2, keys2, true).get('otra', 1e9, async () => 'DE B'); // entra B y crea su clave
+      return 'DATOS DE A';
+    });
+    expect((await new Cache(file2, keys2, true).get('historial', 1e9, async () => 'DATOS DE B')).value).toBe('DATOS DE B');
+  });
+
   it('devuelve lo guardado hasta que vence, y después vuelve a pedir', async () => {
     let t = 0; let pedidos = 0;
     const c = new Cache(join(mkdtempSync(join(tmpdir(), 'c-')), 'cache.enc'), memKeys(), true, () => t);

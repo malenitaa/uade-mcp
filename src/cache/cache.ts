@@ -95,7 +95,9 @@ export class Cache {
 
   private save(): void {
     const iv = randomBytes(12);
-    const c = createCipheriv('aes-256-gcm', (this.clave = this.key()), iv);
+    // Se cifra con la clave con la que se cargó, sin releer el llavero: un logout justo acá no debe
+    // reescribir la copia con una clave nueva.
+    const c = createCipheriv('aes-256-gcm', (this.clave ??= this.key()), iv);
     const body = Buffer.concat([c.update(JSON.stringify(this.data ?? {}), 'utf8'), c.final()]);
     mkdirSync(join(this.file, '..'), { recursive: true, mode: 0o700 });
     const tmp = `${this.file}.tmp`;
@@ -111,7 +113,16 @@ export class Cache {
       const hit = this.load()[key];
       if (hit && this.now() - hit.at < (ttlDe ? Math.min(hit.ttl, ttlDe(hit.value as T)) : hit.ttl)) return { value: hit.value as T, actualizado: new Date(hit.at).toISOString() };
     }
-    const claveAlPedir = this.enabled ? this.claveActual() : undefined;
+    // La clave con la que se pide. Si todavía no hay ninguna se crea acá, antes de pedir: así un
+    // logout que ocurra mientras tanto se nota igual.
+    let claveAlPedir = this.enabled ? this.claveActual() : undefined;
+    if (claveAlPedir === null) {
+      try {
+        claveAlPedir = this.key();
+      } catch {
+        claveAlPedir = undefined; // el llavero no deja guardar: se responde sin copia
+      }
+    }
     let value: T;
     try {
       value = await fn();
@@ -126,10 +137,11 @@ export class Cache {
     const at = this.now();
     // Si mientras se pedía alguien borró o cambió la clave (logout), esto es de la sesión anterior:
     // se devuelve a quien lo pidió, pero no se guarda.
-    if (this.enabled && (claveAlPedir === null || mismaClave(claveAlPedir, this.claveActual()))) {
-      this.load()[key] = { at, ttl: ttlDe ? Math.min(ttl, ttlDe(value)) : ttl, value };
+    const datos = this.enabled && claveAlPedir ? this.load() : null;
+    if (datos && mismaClave(claveAlPedir, this.clave)) {
+      datos[key] = { at, ttl: ttlDe ? Math.min(ttl, ttlDe(value)) : ttl, value };
       // Lo vencido se conserva hasta 30 días como copia de respaldo; después se descarta.
-      for (const [k, v] of Object.entries(this.data!)) if (at - v.at >= v.ttl + 30 * 24 * HORA) delete this.data![k];
+      for (const [k, v] of Object.entries(datos)) if (at - v.at >= v.ttl + 30 * 24 * HORA) delete datos[k];
       this.save();
     }
     return { value, actualizado: new Date(at).toISOString() };
