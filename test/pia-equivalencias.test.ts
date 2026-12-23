@@ -38,6 +38,11 @@ describe('equivalencias: la grilla', () => {
   it('lee coloquio, plan conjunto e información interna', () => {
     expect(r.anios[1]!.materias[2]).toMatchObject({ estado: 'reconocida', coloquio: 'Si', soloPlanConjunto: 'Si', informacionInterna: 'NOTA INTERNA FICTICIA' });
   });
+  it('grilla y aviso juntos (equivalencias "en proceso de actualización"): devuelve los dos', () => {
+    const r2 = parseSimulacion(pagina({ GRILLA: fx('grilla.html'), MENSAJE: fx('mensaje-error.html') }));
+    expect(r2.anios).toHaveLength(2);
+    expect(r2.mensaje).toBe('2 campos del formulario contienen errores.');
+  });
   it('sin grilla devuelve el error de PIA', () => {
     expect(parseSimulacion(pagina({ MENSAJE: fx('mensaje-error.html') }))).toEqual({ anios: [], mensaje: '2 campos del formulario contienen errores.' });
   });
@@ -64,6 +69,7 @@ let origen: string;
 let ctx: BrowserContext | null = null;
 const posts: Post[] = [];
 let tipo = 'simulador';
+let yaEntro = false; // con el acceso seguro ya hecho en esa sesión, WebCampus manda directo al simulador
 const PLANES: Record<string, [string, string, string]> = { '9021': ['902', 'LIC. ROBÓTICA FICTICIA 09/10/2015', 'LIC. ROBÓTICA FICTICIA 18/08/2021'], '9011': ['901', 'ING. ROBÓTICA FICTICIA 01/01/1900', 'ING. ROBÓTICA FICTICIA 02/11/2020'] };
 const CARRERAS: Record<string, string> = { '901': 'ING. ROBÓTICA FICTICIA 01/01/1900', '902': 'LIC. ROBÓTICA FICTICIA 09/10/2015' };
 
@@ -77,6 +83,7 @@ beforeAll(async () => {
       const html = (s: string) => { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(s); };
       const body = new URLSearchParams(raw);
       if (req.method === 'POST') posts.push({ path, body });
+      if (path === '/Principal.aspx' && yaEntro) { res.writeHead(302, { location: '/Contenidos/SimuladorEquivalencias.aspx' }); return res.end(); }
       if (path === '/Principal.aspx') return html(fx('acceso.html').replace('{{TIPO}}', tipo));
       if (/portalintegraciones\.aspx$/i.test(path)) return html(fx('portal.html'));
       if (path === '/infousu.aspx') { res.writeHead(302, { location: '/Contenidos/SimuladorEquivalencias.aspx' }); return res.end(); }
@@ -151,6 +158,14 @@ describe.skipIf(!navegador)('equivalencias: recorrido en la ventana', { timeout:
   it('una carrera que PIA no tiene y un plan que no existe son errores de uso', async () => {
     await expect(simular({ destino: 'astrología' })).rejects.toThrow(/no encuentra ninguna carrera/);
     await expect(simular({ planDestino: '99999' })).rejects.toThrow(/no reconoce el plan de destino "99999"/);
+  });
+
+  it('con el acceso seguro ya hecho (segunda simulación en la misma ventana), va directo al simulador', async () => {
+    yaEntro = true;
+    try {
+      const r = await simular({ planOrigen: '9021', planDestino: '9011' });
+      expect(r.anios).toHaveLength(2);
+    } finally { yaEntro = false; }
   });
 
   it('si la pantalla de acceso es la de otro trámite, no sigue', async () => {

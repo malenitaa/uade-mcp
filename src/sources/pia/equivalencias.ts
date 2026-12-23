@@ -146,25 +146,28 @@ export async function simularEquivalencias(page: Page, pedido: PedidoSimulacion,
     await page.waitForURL((u) => u.origin === sitios.webcampus && !/\/login\.aspx$/i.test(u.pathname), { timeout: AUTENTICACION_MS });
     await page.goto(entrada);
   }
-  // La misma pantalla de "acceso seguro" sirve para otros trámites (notas, actas, datos): solo se sigue si es la del simulador.
-  const tipo = await page.evaluate(() => (globalThis as { tipoOrigen?: unknown }).tipoOrigen).catch(() => null);
-  if (tipo !== 'simulador') throw new Error('WebCampus no mostró la pantalla de acceso al simulador de equivalencias.');
+  // Con el acceso seguro ya hecho en esta sesión (otra simulación en la misma ventana), WebCampus manda directo al simulador.
+  if (!/\/SimuladorEquivalencias\.aspx$/i.test(new URL(page.url()).pathname)) {
+    // La misma pantalla de "acceso seguro" sirve para otros trámites (notas, actas, datos): solo se sigue si es la del simulador.
+    const tipo = await page.evaluate(() => (globalThis as { tipoOrigen?: unknown }).tipoOrigen).catch(() => null);
+    if (tipo !== 'simulador') throw new Error('WebCampus no mostró la pantalla de acceso al simulador de equivalencias.');
 
-  // 2. Acceso seguro: la ventanita del portal de PIA. Termina sola cuando PIA valida a la persona.
-  const [portal] = await Promise.all([
-    page.waitForEvent('popup', { timeout: PASO_MS }),
-    page.click('#btnAbrirSesion', { timeout: PASO_MS }),
-  ]);
-  await portal.bringToFront().catch(() => {});
-  await portal.waitForURL((u) => u.origin === sitios.pia, { timeout: AUTENTICACION_MS }).catch(() => {
-    throw new ErrorDeUso('Pasaron 3 minutos sin que se complete el inicio de sesión en la ventanita de UADE (usuario y clave los escribe la persona ahí). Volvé a pedirlo cuando puedas completarlo.');
-  });
-  if (!portal.isClosed()) await portal.waitForEvent('close', { timeout: 60_000 }).catch(() => {});
-  await page.bringToFront().catch(() => {});
-  await Promise.all([
-    page.waitForURL(/\/SimuladorEquivalencias\.aspx/i, { timeout: PASO_MS }),
-    page.click('#ctl00_ContentPlaceHolderMain_BtnContinuar', { timeout: PASO_MS }),
-  ]);
+    // 2. Acceso seguro: la ventanita del portal de PIA. Termina sola cuando PIA valida a la persona.
+    const [portal] = await Promise.all([
+      page.waitForEvent('popup', { timeout: PASO_MS }),
+      page.click('#btnAbrirSesion', { timeout: PASO_MS }),
+    ]);
+    await portal.bringToFront().catch(() => {});
+    await portal.waitForURL((u) => u.origin === sitios.pia, { timeout: AUTENTICACION_MS }).catch(() => {
+      throw new ErrorDeUso('Pasaron 3 minutos sin que se complete el inicio de sesión en la ventanita de UADE (usuario y clave los escribe la persona ahí). Volvé a pedirlo cuando puedas completarlo.');
+    });
+    if (!portal.isClosed()) await portal.waitForEvent('close', { timeout: 60_000 }).catch(() => {});
+    await page.bringToFront().catch(() => {});
+    await Promise.all([
+      page.waitForURL(/\/SimuladorEquivalencias\.aspx/i, { timeout: PASO_MS }),
+      page.click('#ctl00_ContentPlaceHolderMain_BtnContinuar', { timeout: PASO_MS }),
+    ]);
+  }
 
   // 3. El simulador (PIA, en un iframe) y su cartel de entrada.
   const marco = await page.waitForSelector('iframe[src*="AsignarEquivalenciaReglaSimular.aspx"]', { state: 'attached', timeout: PASO_MS });

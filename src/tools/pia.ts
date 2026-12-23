@@ -146,7 +146,7 @@ export function registerPiaTools(
     {
       title: 'Simulate which subjects would be recognized in another degree',
       description:
-        'For a student thinking of switching degree (or plan): runs UADE\'s own "Simulación de Equivalencias" (WebCampus › Académico › Consultas, a PIA page) in a visible browser window and returns, per year of the destination plan, each subject with its status: reconocida (recognized with what the student already passed), pendiente (there is an origin subject, not passed yet; condicion carries PIA\'s own text, APROBADA / NO APROBADA / empty) or sin_equivalencia (would have to be taken), plus totals. The site asks for a secure sign-in in a small Microsoft window that the student completes when asked; this server never sees it. Always the signed-in student\'s own record. It is a simulation with the equivalences in force today, not a resolution, and it starts no procedure: say so, and pass on the aviso text.',
+        'For a student thinking of switching degree (or plan): runs UADE\'s own "Simulación de Equivalencias" (WebCampus › Académico › Consultas, a PIA page) in a visible browser window and returns, per year of the destination plan, each subject with its status: reconocida (recognized with what the student already passed), pendiente (there is an origin subject, not passed yet; condicion carries PIA\'s own text, APROBADA / NO APROBADA / empty) or sin_equivalencia (would have to be taken), plus totals. The site asks for a secure sign-in in a small Microsoft window that the student completes when asked; this server never sees it. Always the signed-in student\'s own record. When avisoDePia is not null (e.g. the equivalences between those two plans are being updated), lead with it: the table may be incomplete. It is a simulation with the equivalences in force today, not a resolution, and it starts no procedure: say so, and pass on the aviso text.',
       inputSchema: {
         destination: z.string().min(2).max(80).optional().describe('destination degree: part of its name (e.g. "ingeniería en informática") or its PIA code; if several match, the error lists the codes'),
         destinationPlan: z.string().regex(/^[A-Z]?\d{2,6}$/).optional().describe('destination plan code, instead of destination'),
@@ -162,7 +162,7 @@ export function registerPiaTools(
         const de = (e: string) => todas.filter((m) => m.estado === e);
         const nota = 'Es una simulación con las equivalencias vigentes hoy, no una resolución; no inicia ningún trámite. La ventana queda abierta.';
         const base = { origen: r.origen, destino: r.destino, totales: { materias: todas.length, reconocidas: de('reconocida').length, pendientes: de('pendiente').length, sinEquivalencia: de('sin_equivalencia').length } };
-        if (detail) return { ...base, anios: r.anios, aviso: r.aviso, nota };
+        if (detail) return { ...base, avisoDePia: r.mensaje, anios: r.anios, aviso: r.aviso, nota };
         const corta = (m: (typeof todas)[number]) => `${m.codigo} ${m.materia} (${m.anio.toLowerCase()})`;
         const por = (m: (typeof todas)[number]) => (m.origen && m.origen.codigo !== m.codigo ? ` ← ${m.origen.codigo} ${m.origen.materia}` : '');
         return {
@@ -170,7 +170,7 @@ export function registerPiaTools(
           reconocidas: de('reconocida').map((m) => corta(m) + por(m)),
           pendientes: de('pendiente').map((m) => corta(m) + por(m) + (m.condicion ? ` [${m.condicion}]` : '')),
           sinEquivalencia: de('sin_equivalencia').map(corta),
-          aviso: r.aviso, nota,
+          avisoDePia: r.mensaje, aviso: r.aviso, nota,
         };
       }),
   );
