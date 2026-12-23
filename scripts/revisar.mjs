@@ -26,8 +26,8 @@ const pasos = [
   ['Compilación (tsc)', 'npx tsc --noEmit'],
   ['Tests unitarios y de integración (incluye auditoría)', 'npx vitest run --exclude "test/etapas/**"'],
   ...etapas,
-  ['Dependencias de producción (npm audit, cualquier severidad)', 'npm audit --omit=dev'],
-  ['Dependencias de desarrollo (npm audit, alta o crítica)', 'npm audit --audit-level=high'],
+  ['Dependencias de producción (npm audit, cualquier severidad)', 'node scripts/auditar.mjs produccion'],
+  ['Dependencias de desarrollo (npm audit, alta o crítica)', 'node scripts/auditar.mjs todo'],
 ];
 let fallo = false;
 for (const [nombre, cmd] of pasos) {

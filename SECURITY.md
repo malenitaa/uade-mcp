@@ -60,12 +60,25 @@ La auditoría completa (hallazgos, controles OWASP, NIST y ISO 27001, riesgos ac
   en staging, no incluye ni respeta `npm-shrinkwrap.json`, así que `npx -y uade-mcp` fija las
   dependencias directas (versión exacta en `package.json`) pero resuelve las transitivas al instalar.
   `npm audit` corre en cada commit y en CI.
-- **Aviso conocido al instalar:** `npm audit` en una carpeta con `uade-mcp` instalado muestra 5 avisos
-  moderados por una sola falla de `css-what` ([GHSA-2xp8-p559-r942](https://github.com/advisories/GHSA-2xp8-p559-r942)),
-  que llega a través de `cheerio`: un selector CSS con muchísimos niveles anidados desborda la pila. En el
-  repo está corregida con `overrides`, pero npm ignora los `overrides` de un paquete instalado como
-  dependencia. El MCP no arma selectores con datos de las páginas ni de quien lo usa
-  (`src/sources/pia/parse.ts`, `test/pia-examen-navegador.test.ts`). Se va cuando `cheerio` se actualice.
+- **Avisos conocidos (dependencias de `cheerio`, que lee el HTML):** `npm audit` en una carpeta con
+  `uade-mcp` instalado muestra avisos de `css-what`, `parse5` y `domutils`. La última versión de
+  `cheerio` (1.2.0) todavía pide las versiones con la falla, y npm ignora los `overrides` de un paquete
+  instalado como dependencia. Se van cuando `cheerio` se actualice. Qué puede pasar con cada una:
+  - `css-what` (corregida en el repo con `overrides`): hace falta un selector CSS malicioso, y el MCP no
+    arma selectores con datos de las páginas ni de quien lo usa.
+  - `parse5` (corregida en el repo con `overrides`): hacen falta dos surrogates sueltos seguidos. En lo
+    que baja de la red no llegan: `TextDecoder` los reemplaza antes de leer el HTML (`src/net/http.ts`).
+  - `domutils` (**sin corregir tampoco en el repo**: la versión nueva rompe `cheerio` 1.2.0): una página con
+    miles de elementos anidados puede hacer lenta o hacer fallar esa lectura con un error, sin tirar el
+    proceso. Tendría que venir de un sitio de la allowlist.
+- **Excepción en el CI:** por eso `scripts/auditar.mjs` acepta seis avisos de `domutils`, uno por uno:
+  [GHSA-42h4-gpjh-8xhf](https://github.com/advisories/GHSA-42h4-gpjh-8xhf),
+  [GHSA-qx47-vpjg-465w](https://github.com/advisories/GHSA-qx47-vpjg-465w),
+  [GHSA-f3vc-4w2g-4762](https://github.com/advisories/GHSA-f3vc-4w2g-4762),
+  [GHSA-5pwf-qwq7-cwxj](https://github.com/advisories/GHSA-5pwf-qwq7-cwxj),
+  [GHSA-pvqx-4ghw-x6gp](https://github.com/advisories/GHSA-pvqx-4ghw-x6gp) y
+  [GHSA-67qx-9g9r-35qr](https://github.com/advisories/GHSA-67qx-9g9r-35qr). Cualquier otro aviso frena, también
+  uno nuevo de `domutils`. La lista se vacía cuando `cheerio` se actualice.
 
 ## Lo que queda fuera de estas garantías
 
