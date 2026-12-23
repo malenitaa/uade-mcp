@@ -28,7 +28,7 @@ type R = { content: { type: string; text: string }[]; isError?: boolean };
 type Elicit = (p: { message: string }) => Promise<{ action: string; content?: { confirmo: boolean } }>;
 function servidorFalso(elicitInput: Elicit = async () => ({ action: 'decline' })) {
   const tools: Record<string, (a: Record<string, unknown>) => Promise<R>> = {};
-  const server = { registerTool: (n: string, _c: unknown, cb: never) => { tools[n] = cb; }, registerPrompt: () => {}, server: { getClientCapabilities: () => ({ elicitation: {} }), elicitInput } };
+  const server = { registerTool: (n: string, _c: unknown, cb: (a: Record<string, unknown>, extra: { signal: AbortSignal }) => Promise<R>) => { tools[n] = (a) => cb(a, { signal: new AbortController().signal }); }, registerPrompt: () => {}, server: { getClientCapabilities: () => ({ elicitation: {} }), elicitInput } };
   return { server: server as never, tools };
 }
 const sesion = (cuenta: string, cookie: string) => amb.llavero.set(`uade-mcp/${cuenta}`, JSON.stringify({ cookie, savedAt: '2030-01-01T00:00:00.000Z' }));
@@ -60,7 +60,7 @@ class PaginaPia {
       const fila = { locator: (s: string) => s === 'td'
         ? { allInnerTexts: async () => ['CENTRO', CLASES[p.buscado]!, '50', `MATERIA ${p.buscado}`, 'NOCHE', 'LUNES', '18:30', '10/11/2031'] }
         : { click: async () => { p.carrito.push(p.buscado); if (p.dialogo) for (const o of p.oyentes) o(p.dialogo()); } } };
-      const filas = { filter: () => filas, first: () => ({ waitFor: async () => {} }), count: async () => (p.buscado ? 1 : 0), nth: () => fila };
+      const filas = { locator: (s: string) => fila.locator(s), filter: () => filas, first: () => ({ waitFor: async () => {} }), count: async () => (p.buscado ? 1 : 0), nth: () => fila };
       return filas;
     }
     return { first: () => ({ waitFor: async () => {} }), waitFor: async () => {}, click: async () => {} }; // el resto: la tilde que resuelve el nombre

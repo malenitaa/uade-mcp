@@ -55,7 +55,7 @@ class PaginaPia {
       const fila = { locator: (s: string) => s === 'td'
         ? { allInnerTexts: async () => ['CENTRO', CLASES[p.buscado]!, '50', `MATERIA ${p.buscado}`, 'NOCHE', 'LUNES', '18:30', '10/11/2031'] }
         : { click: async () => { p.carrito.push(p.buscado); if (p.dialogo) for (const o of p.oyentes) o(p.dialogo()); } } };
-      const filas = { filter: () => filas, first: () => ({ waitFor: async () => {} }), count: async () => (p.buscado ? 1 : 0), nth: () => fila };
+      const filas = { locator: (s: string) => fila.locator(s), filter: () => filas, first: () => ({ waitFor: async () => {} }), count: async () => (p.buscado ? 1 : 0), nth: () => fila };
       return filas;
     }
     return { first: () => ({ waitFor: async () => {} }), waitFor: async () => {}, click: async () => {} }; // el resto: la tilde que resuelve el nombre
@@ -116,4 +116,30 @@ it('si la confirmación no llega en 5 minutos, lo dice en castellano y no agrega
   expect(r.isError).toBe(true);
   expect(r.content[0]!.text).toContain('No llegó tu confirmación en 5 minutos');
   expect(p.carrito).toEqual([]);
+});
+
+it('si el cliente corta la llamada antes (su tope son 60 s), un "sí" que llega después no agrega nada', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const { McpServer } = await import('@modelcontextprotocol/sdk/server/mcp.js');
+  const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
+  const { InMemoryTransport } = await import('@modelcontextprotocol/sdk/inMemory.js');
+  const { ElicitRequestSchema } = await import('@modelcontextprotocol/sdk/types.js');
+  const { registerPiaTools } = await import('../src/tools/pia.js');
+  const server = new McpServer({ name: 'uade-mcp', version: 'test' });
+  const p = new PaginaPia();
+  registerPiaTools(server, new Set(['pia.leer', 'pia.carrito']) as never, wcFalso as never, inscFalso as never, {} as never, async () => {}, async () => p as never);
+  const client = new Client({ name: 't', version: '0' }, { capabilities: { elicitation: {} } });
+  client.setRequestHandler(ElicitRequestSchema, () => new Promise((r) => setTimeout(() => r({ action: 'accept', content: { confirmo: true } }), 90_000)));
+  const [c, s] = InMemoryTransport.createLinkedPair();
+  await Promise.all([server.connect(s), client.connect(c)]);
+  const llamada = client.callTool({ name: 'pia_add_to_cart', arguments: { kind: 'exam', subject: '9.9.201' } }).catch((e: Error) => e.message);
+  await vi.advanceTimersByTimeAsync(95_000);
+  expect(await llamada).toContain('timed out');
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(p.carrito).toEqual([]);
+  // Y la ventana quedó libre para volver a pedirlo.
+  const otra = client.callTool({ name: 'pia_add_to_cart', arguments: { kind: 'exam', subject: '9.9.201' } }, undefined, { timeout: 600_000 });
+  await vi.advanceTimersByTimeAsync(95_000);
+  expect(((await otra) as unknown as R).isError).toBeFalsy();
+  expect(p.carrito).toEqual(['9.9.201']);
 });

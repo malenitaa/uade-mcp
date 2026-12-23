@@ -119,6 +119,43 @@ describe.skipIf(!navegador)('recorrido por el PIA de exámenes hasta términos y
     await page.close();
   });
 
+  it('si mientras la persona confirma las filas cambian de orden, se agrega la clase confirmada y no la que quedó en su lugar', async () => {
+    posts.length = 0;
+    const page = await ctx!.newPage();
+    const invertir = () => page.evaluate(() => {
+      const filas = Array.from(document.querySelectorAll('[id*="grdClaseInscripcion"] tr')).filter((tr) => tr.querySelector('input[name$="$btnAgregarCarrito"]'));
+      filas[0]!.parentElement!.insertBefore(filas[1]!, filas[0]!);
+    });
+    const r = await llevarAFinalExamen(page, link(), { codigo: CODIGO_VALIDO, clase: '21975' }, async () => { await invertir(); return true; }, origen);
+    expect(r.clase.clase).toBe('21975');
+    const alta = posts.find((p) => [...p.body.keys()].some((k) => /btnAgregarCarrito/.test(k)))!;
+    expect([...alta.body.keys()].filter((k) => /btnAgregarCarrito/.test(k))).toEqual(['ctl00$ContentPlaceHolder1$grdClaseInscripcion$grdClaseInscripcion$ctl01$ctl04$btnAgregarCarrito.x', 'ctl00$ContentPlaceHolder1$grdClaseInscripcion$grdClaseInscripcion$ctl01$ctl04$btnAgregarCarrito.y']);
+    await page.close();
+  });
+
+  it('si mientras la persona confirma la pantalla pasa a mostrar otra clase, no se agrega nada y lo dice', async () => {
+    posts.length = 0;
+    const page = await ctx!.newPage();
+    const otraClase = () => page.evaluate(() => { for (const td of Array.from(document.querySelectorAll('[id*="grdClaseInscripcion"] td'))) if (td.textContent === '21975') td.textContent = '31111'; });
+    await expect(llevarAFinalExamen(page, link(), { codigo: CODIGO_VALIDO, clase: '21975' }, async () => { await otraClase(); return true; }, origen)).rejects.toThrow('La pantalla de PIA cambió mientras confirmabas');
+    expect(posts.some((p) => [...p.body.keys()].some((k) => /btnAgregarCarrito|btnConfirmarCarrito/.test(k)))).toBe(false);
+    await page.close();
+  });
+
+  it('si PIA renombra la columna de la clase, no pide confirmación a ciegas ni agrega nada', async () => {
+    posts.length = 0;
+    const page = await ctx!.newPage();
+    await page.route('**/InscripcionExamenSeleccionarClase.aspx*', async (ruta) => {
+      const resp = await ruta.fetch();
+      await ruta.fulfill({ response: resp, body: (await resp.text()).replace(/<th([^>]*)>\s*Clase\s*<\/th>/i, '<th$1>Curso</th>') });
+    });
+    let pregunto = false;
+    await expect(llevarAFinalExamen(page, link(), { codigo: CODIGO_VALIDO }, async () => { pregunto = true; return true; }, origen)).rejects.toThrow(/número de clase/);
+    expect(pregunto).toBe(false);
+    expect(posts.some((p) => [...p.body.keys()].some((k) => /btnAgregarCarrito/.test(k)))).toBe(false);
+    await page.close();
+  });
+
   it('si la persona no confirma, o la materia no tiene clases de examen, no se agrega nada', async () => {
     posts.length = 0;
     const page = await ctx!.newPage();

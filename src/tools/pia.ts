@@ -193,7 +193,9 @@ export function registerPiaTools(
   // La confirmación la da la persona en un diálogo del cliente (elicitation): el modelo no puede
   // contestarlo. Sin esa capacidad del cliente, la tool no abre nada.
   // Hay condiciones y aranceles para leer: el tope por defecto del SDK (60 s) no alcanza.
-  const confirmar = async (resumen: string): Promise<boolean> => {
+  // Con la señal de la llamada: si el cliente la corta (su tope suele ser menor), el diálogo se
+  // cancela y un "sí" que llegue después no agrega nada.
+  const confirmarCon = (signal: AbortSignal) => async (resumen: string): Promise<boolean> => {
     const r = await server.server.elicitInput({
       message: `${resumen}\n\n¿Confirmás?`,
       requestedSchema: {
@@ -201,7 +203,7 @@ export function registerPiaTools(
         properties: { confirmo: { type: 'boolean', title: 'Sí, agregá esta clase al carrito y llevame a la pantalla final', default: false } },
         required: ['confirmo'],
       },
-    }, { timeout: CONFIRMAR_MS }).catch((err: unknown) => {
+    }, { timeout: CONFIRMAR_MS, signal }).catch((err: unknown) => {
       if ((err as { code?: number }).code === ErrorCode.RequestTimeout) throw new ConfirmationError(`No llegó tu confirmación en ${CONFIRMAR_MS / 60_000} minutos. No se agregó nada al carrito: si todavía querés, volvé a pedirlo.`);
       throw err;
     });
@@ -223,8 +225,9 @@ export function registerPiaTools(
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
-    ({ kind, subject, classNumber, window, shift }) =>
+    ({ kind, subject, classNumber, window, shift }, extra) =>
       run(granted, 'pia.carrito', async () => {
+        const confirmar = confirmarCon(extra.signal);
         if (!server.server.getClientCapabilities()?.elicitation) {
           throw new ConfirmationError('Tu cliente MCP no soporta confirmaciones (elicitation), así que no se puede agregar nada al carrito. Usá uade_open_enrollment_site y hacelo en la ventana.');
         }

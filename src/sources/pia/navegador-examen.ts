@@ -10,6 +10,7 @@ import type { Page } from 'playwright-core';
 import { ConfirmationError } from '../../auth/confirm.js';
 import { ErrorDeUso } from '../../error-de-uso.js';
 import { PIA_EXAMEN } from '../inscripciones/index.js';
+import { exacto } from './navegador.js';
 import { parseArancelExamen, parseTerminosExamen, type ArancelExamen, type TerminosExamen } from './parse.js';
 
 export interface PedidoExamen {
@@ -73,6 +74,8 @@ export async function llevarAFinalExamen(page: Page, link: string, pedido: Pedid
     return out;
   };
   const vistas = await leerGrilla();
+  // Sin número de clase no hay cómo saber después qué fila se confirmó: no se sigue a ciegas.
+  if (vistas.some((c) => !/^\d+$/.test(c.clase))) throw new ErrorDeUso('No pude leer el número de clase en la grilla de exámenes de PIA (puede haber cambiado la pantalla). No se agregó nada al carrito: hacelo en la ventana.');
   if (!vistas.length) throw new ErrorDeUso(`PIA no muestra clases de examen para ${pedido.codigo} en esta sesión de previos (revisá el código, o que la materia esté habilitada para rendir).`);
   const describir = (c: ClaseExamenVista) => `clase ${c.clase} · ${c.sede} · ${c.dia} ${c.horario} · examen ${c.fecha} · vacantes ${c.vacantes}`;
   const idx = pedido.clase ? vistas.findIndex((c) => c.clase === pedido.clase) : vistas.length === 1 ? 0 : -1;
@@ -93,15 +96,16 @@ export async function llevarAFinalExamen(page: Page, link: string, pedido: Pedid
   // La persona pudo tardar minutos, y la ventana es suya: se vuelve a leer la grilla y se agrega solo
   // si la fila sigue siendo la que confirmó (las vacantes pueden haber cambiado; el resto no).
   const mismos = ['sede', 'clase', 'materia', 'turno', 'dia', 'horario', 'fecha'] as const;
-  const fila = (await leerGrilla()).findIndex((c) => mismos.every((k) => c[k] === elegida[k]));
-  if (fila < 0) throw new ErrorDeUso('La pantalla de PIA cambió mientras confirmabas y ya no muestra ese examen. No se agregó nada al carrito: volvé a pedirlo.');
+  if (!(await leerGrilla()).some((c) => mismos.every((k) => c[k] === elegida[k]))) throw new ErrorDeUso('La pantalla de PIA cambió mientras confirmabas y ya no muestra ese examen. No se agregó nada al carrito: volvé a pedirlo.');
 
   // 5. Alta al carrito: PIA responde con un alert que se acepta (es solo un aviso) y se guarda su texto.
   let avisoPia: string | null = null;
   const aceptarDialogo = (d: { message(): string; accept(): Promise<void> }) => { avisoPia = limpio(d.message()); void d.accept(); };
   page.on('dialog', aceptarDialogo);
   try {
-    await filas.nth(fila).locator('input[name$="$btnAgregarCarrito"]').click({ timeout: PASO_MS });
+    // El click va atado al número de clase, no a la posición: si la grilla cambia justo ahora, el
+    // botón de otra fila no coincide y no se aprieta nada.
+    await filas.filter({ has: page.locator('td', { hasText: exacto(elegida.clase) }) }).locator('input[name$="$btnAgregarCarrito"]').click({ timeout: PASO_MS });
     await page.waitForLoadState('networkidle', { timeout: PASO_MS }).catch(() => undefined);
     await page.waitForTimeout(500);
   } finally {
