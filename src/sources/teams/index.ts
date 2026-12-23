@@ -60,6 +60,21 @@ export async function loginTeams(): Promise<void> {
   }
 }
 
+// ¿El autor de un mensaje es del equipo docente de la materia (los de Integrantes de WebCampus)?
+// Teams escribe "Nombre Apellido" y WebCampus "APELLIDO, NOMBRE SEGUNDO": se comparan las palabras
+// sin tildes ni mayúsculas, y alcanza con que todas las del nombre más corto (dos como mínimo) estén
+// en el otro. Ante la duda, no: lo que no es de un docente no se entrega.
+export function delEquipoDocente(autor: string | null, docentes: readonly { nombre: string }[]): boolean {
+  const palabras = (t: string) => new Set(t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 1));
+  if (!autor) return false;
+  const a = palabras(autor);
+  return docentes.some((d) => {
+    const n = palabras(d.nombre);
+    const [corto, largo] = a.size <= n.size ? [a, n] : [n, a];
+    return corto.size >= 2 && [...corto].every((w) => largo.has(w));
+  });
+}
+
 export class Teams {
   // Novedades del canal General de un equipo, de la más nueva a la más vieja.
   async novedades(teamUrl: string, limite = 10): Promise<PostCanal[]> {
