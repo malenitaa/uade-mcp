@@ -25,6 +25,12 @@ describe('qué se manda', () => {
     expect(tapar('No pude descargar "Caso Arcor.pdf" ni “TP Final.docx”')).toBe('No pude descargar "…" ni "…"');
     expect(armarReporte(new TypeError('fetch failed'), 't')).toMatchObject({ tipo: 'TypeError', detalle: 'fetch failed' });
   });
+  it('de una URL en el mensaje no viaja lo que va después de ? o #: ahí van firmas y tokens', () => {
+    const playwright = 'page.goto: net::ERR_INVALID_AUTH_CREDENTIALS at https://pia.uade.edu.ar/Pia/InscripcionAgregar.aspx?param=FIRMA-ficticia\nCall log:\n  - navigating to "https://pia.uade.edu.ar/Pia/InscripcionAgregar.aspx?param=FIRMA-ficticia"';
+    expect(tapar(playwright)).not.toMatch(/FIRMA|param=/);
+    expect(tapar(playwright)).toContain('net::ERR_INVALID_AUTH_CREDENTIALS at https://pia.uade.edu.ar/Pia/InscripcionAgregar.aspx');
+    expect(armarReporte(new Error('falló https://x.uade.edu.ar/a#token=SECRETO-ficticio y siguió'), 't').detalle).toBe('falló https://x.uade.edu.ar/a y siguió');
+  });
   it('un ErrorDeUso (materias, archivos, carreras en el mensaje) manda solo el tipo, nunca el mensaje', () => {
     const casos = [
       'Según tu historial y las correlativas no podés rendir 3.4.131: falta aprobar Álgebra.',
