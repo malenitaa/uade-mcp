@@ -29,6 +29,10 @@ export interface KeyStore {
   delete(): void;
 }
 
+// Dos lecturas del llavero dan la misma clave (o las dos dicen que no hay). Si alguna no contestó, no.
+const mismaClave = (a: Buffer | null | undefined, b: Buffer | null | undefined): boolean =>
+  a !== undefined && b !== undefined && (a === null || b === null ? a === b : a.equals(b));
+
 const keychainKey: KeyStore = {
   get: () => {
     const v = new Entry('uade-mcp', 'cache-key').getPassword();
@@ -40,6 +44,9 @@ const keychainKey: KeyStore = {
 
 export class Cache {
   private data: Record<string, Item> | null = null;
+  // La clave con la que se cargó o se guardó `data` (null: todavía no hay clave). Si la del llavero
+  // deja de ser esa, alguien corrió `logout` en otro proceso: lo que hay en memoria ya no vale.
+  private clave: Buffer | null = null;
 
   constructor(
     private readonly file = join(configDir(), 'cache.enc'),
@@ -57,13 +64,27 @@ export class Cache {
     return k;
   }
 
+  // La clave que hay ahora en el llavero, sin crear una. `undefined`: el llavero no contestó.
+  private claveActual(): Buffer | null | undefined {
+    try {
+      const k = this.keys.get();
+      return k && k.length === 32 ? k : null;
+    } catch {
+      return undefined;
+    }
+  }
+
+
   private load(): Record<string, Item> {
-    if (this.data) return this.data;
+    const actual = this.claveActual();
+    if (this.data && mismaClave(actual, this.clave)) return this.data;
+    this.data = null;
+    this.clave = actual ?? null;
     try {
       const raw = readFileSync(this.file);
       const iv = raw.subarray(0, 12);
       const tag = raw.subarray(12, 28);
-      const d = createDecipheriv('aes-256-gcm', this.key(), iv);
+      const d = createDecipheriv('aes-256-gcm', (this.clave = this.key()), iv);
       d.setAuthTag(tag);
       this.data = JSON.parse(Buffer.concat([d.update(raw.subarray(28)), d.final()]).toString('utf8'));
     } catch {
@@ -74,7 +95,7 @@ export class Cache {
 
   private save(): void {
     const iv = randomBytes(12);
-    const c = createCipheriv('aes-256-gcm', this.key(), iv);
+    const c = createCipheriv('aes-256-gcm', (this.clave = this.key()), iv);
     const body = Buffer.concat([c.update(JSON.stringify(this.data ?? {}), 'utf8'), c.final()]);
     mkdirSync(join(this.file, '..'), { recursive: true, mode: 0o700 });
     const tmp = `${this.file}.tmp`;
@@ -90,6 +111,7 @@ export class Cache {
       const hit = this.load()[key];
       if (hit && this.now() - hit.at < (ttlDe ? Math.min(hit.ttl, ttlDe(hit.value as T)) : hit.ttl)) return { value: hit.value as T, actualizado: new Date(hit.at).toISOString() };
     }
+    const claveAlPedir = this.enabled ? this.claveActual() : undefined;
     let value: T;
     try {
       value = await fn();
@@ -102,7 +124,9 @@ export class Cache {
       return { value: viejo.value as T, actualizado: `${new Date(viejo.at).toISOString()} (copia guardada, no se pudo actualizar: ${motivo})` };
     }
     const at = this.now();
-    if (this.enabled) {
+    // Si mientras se pedía alguien borró o cambió la clave (logout), esto es de la sesión anterior:
+    // se devuelve a quien lo pidió, pero no se guarda.
+    if (this.enabled && (claveAlPedir === null || mismaClave(claveAlPedir, this.claveActual()))) {
       this.load()[key] = { at, ttl: ttlDe ? Math.min(ttl, ttlDe(value)) : ttl, value };
       // Lo vencido se conserva hasta 30 días como copia de respaldo; después se descarta.
       for (const [k, v] of Object.entries(this.data!)) if (at - v.at >= v.ttl + 30 * 24 * HORA) delete this.data![k];
@@ -130,6 +154,7 @@ export class Cache {
       /* no había clave */
     }
     this.data = null;
+    this.clave = null;
   }
 }
 
