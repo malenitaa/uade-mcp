@@ -46,7 +46,7 @@ Leyenda: ✅ cubierto · 🟡 parcial · ⏳ pendiente · ⛔ fuera de alcance a
 | Materias optativas, Minors, Mención de honor | ✅ | `webcampus_section` (PDFs) |
 | Normativa académica, Guía institucional, Lineamientos de IA | ✅ | `webcampus_section` |
 | Intercambio estudiantil | ✅ | `webcampus_section` |
-| Simulación de equivalencias | ⛔ | Formulario interactivo |
+| Simulación de equivalencias | ✅ | `pia_equivalence_simulation`: recorre el simulador de PIA en una ventana visible (el acceso seguro lo completa la persona) y devuelve, por año del plan de destino, qué materias se reconocerían, cuáles tienen origen sin aprobar y cuáles no tienen equivalencia. No escribe el legajo ni toca "Imprimir Reporte" |
 | Sistema de Admisión (SIA/ENI/ENE) | ✅ | `webcampus_section admision_sia`: nivel de inglés (ENI), avisos de SIA/ENE y la guía de ingreso (PDF) |
 | Lista de interesados en abrir una materia | ⛔ | Escritura |
 

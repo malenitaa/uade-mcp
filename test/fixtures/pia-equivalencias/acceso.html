@@ -1,0 +1,24 @@
+<!DOCTYPE html><html><head><title>WebCampus2 - UADE</title></head><body>
+<form name="aspnetForm" method="post" action="./infousu.aspx" id="aspnetForm"><input type="hidden" name="__VIEWSTATE" value="FICTICIO">
+<h4 class="card-title mb-3">Acceso seguro requerido</h4>
+<div class="alert alert-info" role="alert" id="mensajeAcceso"></div>
+<button id="btnAbrirSesion" class="btn btn-primary mr-2" onclick="abrirChequeoPopup(); return false;"></button>
+<input type="submit" name="ctl00$ContentPlaceHolderMain$BtnContinuar" value="Continuar" id="ctl00_ContentPlaceHolderMain_BtnContinuar" disabled="disabled" class="btn btn-outline-success">
+<script type="text/javascript">
+const textos = {
+  notas: { mensaje: "Para acceder a la carga de <strong>notas</strong>, es necesario iniciar sesión previamente.", boton: "Iniciar sesión para cargar notas" },
+  datos: { mensaje: "Para consultar tus <strong>datos personales</strong>, debés autenticarte.", boton: "Iniciar sesión para ver datos personales" },
+  simulador: { mensaje: "Para Simular una <strong>Equivalencia</strong>, debés autenticarte.", boton: "Iniciar sesión para Simular una Equivalencia" }
+};
+document.addEventListener("DOMContentLoaded", function () {
+  const tipo = textos[tipoOrigen.toLowerCase()] || textos.notas;
+  document.getElementById("mensajeAcceso").innerHTML = tipo.mensaje;
+  document.getElementById("btnAbrirSesion").innerText = tipo.boton;
+});
+function abrirChequeoPopup() {
+  const testWindow = window.open(urlSistema, "popupCheck", "width=800,height=600,left=0,top=0");
+  if (!testWindow || testWindow.closed || typeof testWindow.closed === "undefined") return;
+  document.getElementById("ctl00_ContentPlaceHolderMain_BtnContinuar").disabled = false;
+}
+</script>
+<script>var urlSistema = '/Pia/portalintegraciones.aspx';</script><script>var tipoOrigen = '{{TIPO}}';</script></form></body></html>
