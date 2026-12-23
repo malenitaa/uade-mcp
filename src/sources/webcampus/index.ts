@@ -8,7 +8,7 @@ import { coincide, parseAdjuntoPrevios, parseLinksNovedades, parsePreviosXlsx, t
 import {
   parsePlanificacion,
   type Planificacion,
-  parseDocentes,
+  parseIntegrantes,
   parseOferta,
   type ClaseOfertada,
   type Docente,
@@ -154,8 +154,13 @@ export class WebCampus {
   }
 
   async docentes(idAula: string): Promise<Docente[]> {
+    return (await this.integrantes(idAula)).docentes;
+  }
+
+  // Docentes y nombres del resto del curso (ver parseIntegrantes: `otros` no se devuelve ni se guarda).
+  async integrantes(idAula: string): Promise<{ docentes: Docente[]; otros: string[] }> {
     if (!ID.test(idAula)) throw new Error('idAula inválido');
-    return parseDocentes((await this.client.get(`/Integrantes/Integrantes.aspx?IdAula=${idAula}`)).html);
+    return parseIntegrantes((await this.client.get(`/Integrantes/Integrantes.aspx?IdAula=${idAula}`)).html);
   }
 
   // linkProgramacion: path con IdUsuario que da el sitio de inscripciones.
