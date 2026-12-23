@@ -131,7 +131,7 @@ const MAPA = {
   'menu:143': { acceso: 'personal', mcp: 'lee', tool: 'webcampus_transcript' },
   'menu:158': { acceso: 'login', mcp: 'lee', tool: 'webcampus_transcript (plan completo)', nota: 'igual para todos los del mismo plan' },
   'menu:93': { acceso: 'login', mcp: 'lee', tool: 'webcampus_section admision_sia' },
-  'menu:408': { acceso: 'personal', mcp: 'no', nota: 'formulario interactivo' },
+  'menu:408': { acceso: 'personal', mcp: 'lee', tool: 'pia_equivalence_simulation', nota: 'en una ventana visible; el acceso seguro lo completa la persona' },
   'menu:593': { acceso: 'login', mcp: 'lee', tool: 'webcampus_section lineamientos_ia' },
   'menu:0': { acceso: 'personal', mcp: 'lee', tool: 'webcampus_current_courses' },
   'menu:333': { acceso: 'login', mcp: 'lee', tool: 'webcampus_consultation_classes' },

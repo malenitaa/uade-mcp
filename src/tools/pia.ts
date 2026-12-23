@@ -1,4 +1,5 @@
-// pia_class_search y pia_prepare_enrollment (lectura), uade_open_enrollment_site y pia_pack_search (abren una ventana) y
+// pia_class_search y pia_prepare_enrollment (lectura), uade_open_enrollment_site, pia_pack_search y
+// pia_equivalence_simulation (abren una ventana) y
 // pia_add_to_cart (escritura: permiso propio, confirmación de la persona por elicitation, y se detiene
 // en la pantalla final: Finalizar lo aprieta la persona).
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -12,6 +13,7 @@ import type { Page } from 'playwright-core';
 import { llevarAFinalizar } from '../sources/pia/navegador.js';
 import { llevarAFinalExamen } from '../sources/pia/navegador-examen.js';
 import { buscarPacks } from '../sources/pia/packs.js';
+import { simularEquivalencias } from '../sources/pia/equivalencias.js';
 import { ErrorDeUso } from '../error-de-uso.js';
 import { elegibilidad } from '../sources/planificador/elegibilidad.js';
 import { resumenClase, resumenPrevio } from '../sources/pia/alta.js';
@@ -136,6 +138,40 @@ export function registerPiaTools(
         if (!ventana?.link) throw new ErrorDeUso('No hay una ventana de inscripción a packs abierta ahora (mirá uade_enrollment_windows).');
         const r = await buscarPacks(await pagina(), ventana.link, { turno: shift, anio: year });
         return { ventana: ventana.nombre, ...r, nota: 'Nada se agregó al carrito. La ventana de PIA queda abierta.' };
+      }),
+  );
+
+  server.registerTool(
+    'pia_equivalence_simulation',
+    {
+      title: 'Simulate which subjects would be recognized in another degree',
+      description:
+        'For a student thinking of switching degree (or plan): runs UADE\'s own "Simulación de Equivalencias" (WebCampus › Académico › Consultas, a PIA page) in a visible browser window and returns, per year of the destination plan, each subject with its status: reconocida (recognized with what the student already passed), pendiente (there is an origin subject, not passed yet; condicion carries PIA\'s own text, APROBADA / NO APROBADA / empty) or sin_equivalencia (would have to be taken), plus totals. The site asks for a secure sign-in in a small Microsoft window that the student completes when asked; this server never sees it. Always the signed-in student\'s own record. It is a simulation with the equivalences in force today, not a resolution, and it starts no procedure: say so, and pass on the aviso text.',
+      inputSchema: {
+        destination: z.string().min(2).max(80).optional().describe('destination degree: part of its name (e.g. "ingeniería en informática") or its PIA code; if several match, the error lists the codes'),
+        destinationPlan: z.string().regex(/^[A-Z]?\d{2,6}$/).optional().describe('destination plan code, instead of destination'),
+        originPlan: z.string().regex(/^[A-Z]?\d{2,6}$/).optional().describe('only if the student has more than one plan'),
+        detail: z.boolean().default(false).describe('true: every subject of the destination plan; false: totals and the lists by status'),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    },
+    ({ destination, destinationPlan, originPlan, detail }) =>
+      run(granted, 'pia.leer', async () => {
+        const r = await simularEquivalencias(await pagina(), { destino: destination, planDestino: destinationPlan, planOrigen: originPlan });
+        const todas = r.anios.flatMap((a) => a.materias.map((m) => ({ ...m, anio: a.anio })));
+        const de = (e: string) => todas.filter((m) => m.estado === e);
+        const nota = 'Es una simulación con las equivalencias vigentes hoy, no una resolución; no inicia ningún trámite. La ventana queda abierta.';
+        const base = { origen: r.origen, destino: r.destino, totales: { materias: todas.length, reconocidas: de('reconocida').length, pendientes: de('pendiente').length, sinEquivalencia: de('sin_equivalencia').length } };
+        if (detail) return { ...base, anios: r.anios, aviso: r.aviso, nota };
+        const corta = (m: (typeof todas)[number]) => `${m.codigo} ${m.materia} (${m.anio.toLowerCase()})`;
+        const por = (m: (typeof todas)[number]) => (m.origen && m.origen.codigo !== m.codigo ? ` ← ${m.origen.codigo} ${m.origen.materia}` : '');
+        return {
+          ...base,
+          reconocidas: de('reconocida').map((m) => corta(m) + por(m)),
+          pendientes: de('pendiente').map((m) => corta(m) + por(m) + (m.condicion ? ` [${m.condicion}]` : '')),
+          sinEquivalencia: de('sin_equivalencia').map(corta),
+          aviso: r.aviso, nota,
+        };
       }),
   );
 

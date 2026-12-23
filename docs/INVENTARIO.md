@@ -244,7 +244,7 @@ Recorrido del 07/11/2026: 222 ítems. ✅ 100 · 🟡 11 · ❌ 55 · ⛔ 56. ro
 | Académico › Consultas › Planes de Estudio | pagina | /HistorialAcademico/Plan_Acedemico.aspx?VieneDe=Plan | igual para todos (login) | ✅ lee | webcampus_transcript (plan completo) — igual para todos los del mismo plan | Table1; 1 controles que envían |
 | Académico › Consultas › Sistema de Admisión (SIA) / ENI / ENE | pagina | /Contenidos/InfoENI.aspx | igual para todos (login) | ✅ lee | webcampus_section admision_sia | TablaGrillas |
 | Académico › Consultas › Sistema de Admisión (SIA) / ENI / ENE › Guía de ingreso a UADE | pdf | dre.uade.edu.ar/guiadeingreso.pdf | público | ✅ lee | webcampus_section admision_sia (guía enlazada) | 14 pág., texto legible |
-| Académico › Consultas › Simulación de Equivalencias | pagina | /Contenidos/SimuladorEquivalencias.aspx | personal | ❌ no lee | formulario interactivo | PaneInsc |
+| Académico › Consultas › Simulación de Equivalencias | pagina | /Contenidos/SimuladorEquivalencias.aspx | personal | ✅ lee | pia_equivalence_simulation — en una ventana visible; el acceso seguro lo completa la persona | PaneInsc |
 | Académico › Consultas › Lineamientos sobre el uso de IA | pdf | dre.uade.edu.ar/PDFs/lineamientosiaalumnos1.pdf | público | ✅ lee | webcampus_section lineamientos_ia | 1 pág., texto legible |
 | Mis Cursos › Alumno › Mis Cursos (un período) | pagina | /Home.aspx?Periodo=… | personal | ✅ lee | webcampus_current_courses | CtrlMaterias_tblMaterias; tabla: EVALUACIÓN 1 / EVALUACIÓN 2 / Recup. / Informe Cursada / Examen Final [table-warning, table-light]; tabla: EVALUACIÓN 1 / EVALUACIÓN 2 / Recup. / Informe Cursada / Examen Final [table-warning, table-light]; 4 controles que envían |
 | Mis Cursos › Alumno › Mis Cursos › links a teams.microsoft.com | externo | teams.microsoft.com | personal | ✅ lee | teams_channel_news (experimental) |  |
@@ -377,8 +377,7 @@ uno está confirmado con la tool que debería responderlo (07/11/2026).
    Formas de pago no se recorrió: la URL cae en la lista negra de pagos del MCP.
 8. **Menores, sin pregunta concreta hoy:** zona de alertas del home (`Pnl_Alertas`, `popUpMatVen`)
    sin parser y vacía en esta cuenta; historial de novedades del aula todavía sin un ejemplo con
-   contenido; "Simulación de equivalencias" (`infousu.aspx`) llega sin contenido por GET (se arma con
-   scripts); la búsqueda de clases de PIA sigue en 401 en vivo; el cuadernillo de comprensión de
+   contenido; la búsqueda de clases de PIA sigue en 401 en vivo; el cuadernillo de comprensión de
    textos del SIA (66 páginas, legible) no lo lee ninguna tool.
 
 Lo que el inventario corrigió de COBERTURA: Housing ya no pesa más de 10 MB (hoy es `residencia.pdf`,

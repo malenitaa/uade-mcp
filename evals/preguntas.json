@@ -32,6 +32,12 @@
       "aceptables": [{ "tool": "uade_enrollment_schedule" }]
     },
     {
+      "id": "cambio-de-carrera-equivalencias",
+      "grupo": "directas",
+      "pregunta": "Estoy pensando en pasarme a Ingeniería en Informática, ¿qué materias me reconocerían?",
+      "aceptables": [{ "tool": "pia_equivalence_simulation" }]
+    },
+    {
       "id": "pack-anual",
       "grupo": "directas",
       "pregunta": "Este año cursé 2.º, ¿qué día me anoto al pack de 3.er año?",
