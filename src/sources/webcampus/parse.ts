@@ -503,6 +503,12 @@ export interface Docente {
 const ROLES_DOCENTES = /^(docente|profesor(a)?|titular|adjunt[oa]|ayudante|jtp|jefe de trabajos pr[aá]cticos|coordinador(a)?|tutor(a)?|director(a)? de carrera)\b/i;
 
 export function parseDocentes(html: string): Docente[] {
+  return parseIntegrantes(html).docentes;
+}
+
+// Docentes y, aparte, los nombres del resto del curso. Esos nombres son de terceros: sirven solo para
+// no confundir a un compañero con un docente (Teams); nunca se devuelven ni se guardan.
+export function parseIntegrantes(html: string): { docentes: Docente[]; otros: string[] } {
   const $ = cheerio.load(html);
   // Si esta página cambió, el error va sin su texto: el modo degradado mostraría a los compañeros.
   const table = $('#tableintegrantes');
@@ -510,16 +516,17 @@ export function parseDocentes(html: string): Docente[] {
   if (!table.length || !headers.includes('rol') || !headers.includes('email')) throw new PageChangedError('integrantes del curso');
   const col = (name: string) => headers.indexOf(name);
   const [iNombre, iEmail, iRol] = [col('nombre'), col('email'), col('rol')];
-  const out: Docente[] = [];
+  const docentes: Docente[] = [];
+  const otros: string[] = [];
   table.find('tbody tr').each((_, tr) => {
     const td = $(tr).children('td').map((_, c) => clean($(c).text())).get();
     // Lista blanca: solo roles de equipo docente. Cualquier otro rol (alumno, estudiante, oyente,
     // invitado…) son datos de terceros y no salen.
-    if (iRol < 0 || !ROLES_DOCENTES.test(td[iRol] ?? '')) return;
+    if (iRol < 0 || !ROLES_DOCENTES.test(td[iRol] ?? '')) { if (td[iNombre]) otros.push(td[iNombre]!); return; }
     const email = td[iEmail] ?? '';
-    out.push({ nombre: td[iNombre] ?? '', email: /^[^@\s]+@[^@\s]+$/.test(email) ? email : null });
+    docentes.push({ nombre: td[iNombre] ?? '', email: /^[^@\s]+@[^@\s]+$/.test(email) ? email : null });
   });
-  return out;
+  return { docentes, otros };
 }
 
 // ── Programación de Clases (oferta) ───────────────────────────────────────────

@@ -60,6 +60,46 @@ export async function loginTeams(): Promise<void> {
   }
 }
 
+// ¿Dos nombres son de la misma persona? Teams escribe "Nombre Apellido" y WebCampus "APELLIDO, NOMBRE
+// SEGUNDO": se comparan las palabras sin tildes ni mayúsculas. 'igual': las mismas palabras. 'parte':
+// todas las del nombre más corto (dos como mínimo) están en el otro.
+function parecido(a: string, b: string): 'igual' | 'parte' | null {
+  const palabras = (t: string) => new Set(t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 1));
+  const [x, y] = [palabras(a), palabras(b)];
+  const [corto, largo] = x.size <= y.size ? [x, y] : [y, x];
+  if (corto.size < 2 || ![...corto].every((w) => largo.has(w))) return null;
+  return corto.size === largo.size ? 'igual' : 'parte';
+}
+
+// ¿El autor de un mensaje es del equipo docente de la materia (los de Integrantes de WebCampus)? Ante
+// la duda, no. Si el nombre también se parece al de alguien del curso que no es docente, solo pasa
+// cuando con el docente coincide entero y con esa otra persona no.
+export function delEquipoDocente(autor: string | null, docentes: readonly { nombre: string }[], otros: readonly string[] = []): boolean {
+  if (!autor) return false;
+  const mejor = (nombres: readonly string[]) => nombres.map((n) => parecido(autor, n)).reduce<'igual' | 'parte' | null>((m, p) => (m === 'igual' || p === 'igual' ? 'igual' : m ?? p), null);
+  const [conDocente, conOtro] = [mejor(docentes.map((d) => d.nombre)), mejor(otros)];
+  if (!conDocente || conOtro === 'igual') return false;
+  return conOtro === null || conDocente === 'igual';
+}
+
+// Corre dentro de la página de Teams (page.evaluate): no puede usar nada de afuera. Cada texto queda
+// a nombre del último autor que aparece ANTES de ese texto dentro del mensaje: si un post sin cuerpo
+// trae anidada la respuesta de otra persona, el texto es de quien respondió.
+export function leerPosts(): PostCanal[] {
+  const limpio = (t: string | null | undefined) => (t ?? '').replace(/\s+/g, ' ').trim();
+  const antesDe = (m: Element, sel: string, cuerpo: Element) => Array.from(m.querySelectorAll(sel)).filter((e) => e.compareDocumentPosition(cuerpo) & Node.DOCUMENT_POSITION_FOLLOWING).pop() as HTMLElement | undefined;
+  const out: PostCanal[] = [];
+  for (const m of Array.from(document.querySelectorAll('[data-tid="channel-pane-message"]'))) {
+    const cuerpo = m.querySelector('[data-tid="message-body"]') as HTMLElement | null;
+    const texto = limpio(cuerpo?.innerText);
+    if (!cuerpo || !texto) continue;
+    const nombre = antesDe(m, '[data-tid="message-author-name"]', cuerpo) ?? antesDe(m, '[data-tid="post-message-subheader"]', cuerpo);
+    const hora = antesDe(m, 'time', cuerpo);
+    out.push({ autor: limpio(nombre?.innerText.split('\n')[0]) || null, fecha: hora ? hora.getAttribute('datetime') ?? (limpio(hora.innerText) || null) : null, texto });
+  }
+  return out;
+}
+
 export class Teams {
   // Novedades del canal General de un equipo, de la más nueva a la más vieja.
   async novedades(teamUrl: string, limite = 10): Promise<PostCanal[]> {
@@ -89,21 +129,7 @@ export class Teams {
         throw new Error('No encontré mensajes en el canal (puede estar vacío, tardar en cargar, o Teams cambió su interfaz).');
       }
 
-      const posts: PostCanal[] = await page.evaluate((limite) => {
-        const limpio = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim();
-        const out: { autor: string | null; fecha: string | null; texto: string }[] = [];
-        const msgs = document.querySelectorAll('[data-tid="channel-pane-message"]');
-        for (const m of Array.from(msgs)) {
-          const cuerpo = m.querySelector('[data-tid="message-body"]');
-          const texto = limpio((cuerpo as HTMLElement | null)?.innerText);
-          if (!texto) continue;
-          const header = m.querySelector('[data-tid="post-message-subheader"], [data-tid="message-author-name"]');
-          const autor = limpio((header?.querySelector('[data-tid="message-author-name"]') as HTMLElement | null)?.innerText || (header as HTMLElement | null)?.innerText?.split('\n')[0]) || null;
-          const fecha = m.querySelector('time')?.getAttribute('datetime') ?? limpio((m.querySelector('time') as HTMLElement | null)?.innerText) ?? null;
-          out.push({ autor, fecha, texto });
-        }
-        return out;
-      }, limite);
+      const posts = await page.evaluate(leerPosts);
 
       // Más nuevo primero. "dd/mm hh:mm" o ISO; sin año, se asume el actual.
       const clave = (f: string | null): number => {
