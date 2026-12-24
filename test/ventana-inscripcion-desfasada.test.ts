@@ -1,0 +1,183 @@
+// #168: una ventana de inscripción no figura abierta cuando ya cerró ni cerrada cuando ya abrió, y
+// lo que se arma con una copia que no se pudo actualizar lo dice, con la fecha.
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+// Carpeta de datos temporal, llavero en memoria y sin red: nada real se toca.
+const amb = vi.hoisted(() => {
+  const fs = process.getBuiltinModule('node:fs'), os = process.getBuiltinModule('node:os'), path = process.getBuiltinModule('node:path');
+  process.env.UADE_MCP_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'uade-ventanas-'));
+  process.env.UADE_MCP_AVISO_VERSION = '0';
+  delete process.env.UADE_MCP_CACHE;
+  return { llavero: new Map<string, string>(), tz: process.env.TZ };
+});
+vi.mock('@napi-rs/keyring', () => ({
+  Entry: class {
+    k: string;
+    constructor(s: string, c: string) { this.k = `${s}/${c}`; }
+    getPassword() { return amb.llavero.get(this.k) ?? null; }
+    setPassword(v: string) { amb.llavero.set(this.k, v); }
+    deletePassword() { return amb.llavero.delete(this.k); }
+  },
+}));
+
+type R = { content: { type: string; text: string }[]; isError?: boolean };
+function servidorFalso() {
+  const tools: Record<string, (a: Record<string, unknown>) => Promise<R>> = {};
+  const server = { registerTool: (n: string, _c: unknown, cb: never) => { tools[n] = cb; } };
+  return { server: server as never, tools };
+}
+const PERMISOS = new Set(['pia.leer']) as never;
+// La copia local toma Date.now al crearse: cada test arranca con los módulos de cero y su propia copia.
+afterEach(() => {
+  vi.resetModules(); vi.useRealTimers(); amb.llavero.clear();
+  if (amb.tz === undefined) delete process.env.TZ; else process.env.TZ = amb.tz;
+});
+const ahora = (iso: string) => vi.setSystemTime(new Date(iso));
+const empezar = (iso: string) => { vi.useFakeTimers({ toFake: ['Date'] }); ahora(iso); };
+const texto = (r: R) => r.content[0]!.text;
+
+// Una ventana que abre el 10/02/2027 a las 12:00 y cierra el 12/02 a las 18:00 (hora de Argentina):
+// el sitio la muestra abierta o cerrada según la hora en que se lo consulta.
+const ABRE = Date.parse('2027-02-10T12:00:00-03:00'), CIERRA = Date.parse('2027-02-12T18:00:00-03:00');
+async function sitioEnHora() {
+  const estado = { pedidos: 0 };
+  const insc = { ventanas: async () => { estado.pedidos++; return [{ sede: null, nombre: 'Asignaturas 1er Cuatrimestre 2027', tipo: 'inscripcion', abierta: Date.now() >= ABRE && Date.now() < CIERRA, desde: '2027-02-10T12:00', hasta: '2027-02-12T18:00' }]; } };
+  const { server, tools } = servidorFalso();
+  (await import('../src/tools/inscripciones.js')).registerInscripcionesTools(server, PERMISOS, {} as never, insc as never);
+  const abierta = async (cuando: string) => { ahora(cuando); return JSON.parse(texto(await tools.uade_enrollment_windows!({}))).ventanas[0].abierta as boolean; };
+  return { estado, abierta };
+}
+
+describe('con la copia vigente', () => {
+  it('preguntó 11:50, abrió 12:00: a las 12:05 figura abierta', async () => {
+    empezar('2027-02-10T11:00:00-03:00');
+    const { abierta } = await sitioEnHora();
+    expect(await abierta('2027-02-10T11:50:00-03:00')).toBe(false);
+    expect(await abierta('2027-02-10T12:05:00-03:00')).toBe(true);
+  });
+
+  it('preguntó 17:30, cerró 18:00: a las 18:30 figura cerrada', async () => {
+    empezar('2027-02-12T17:00:00-03:00');
+    const { abierta } = await sitioEnHora();
+    expect(await abierta('2027-02-12T17:30:00-03:00')).toBe(true);
+    expect(await abierta('2027-02-12T18:30:00-03:00')).toBe(false);
+  });
+
+  it.each(['Asia/Tokyo', 'UTC', 'America/Los_Angeles'])('da lo mismo con la compu en %s', async (tz) => {
+    process.env.TZ = tz;
+    empezar('2027-02-10T11:00:00-03:00');
+    const { estado, abierta } = await sitioEnHora();
+    expect(await abierta('2027-02-10T11:50:00-03:00')).toBe(false);
+    expect(await abierta('2027-02-10T11:59:00-03:00')).toBe(false);
+    expect(estado.pedidos).toBe(1); // todavía no abrió: no se vuelve a pedir
+    expect(await abierta('2027-02-10T12:05:00-03:00')).toBe(true);
+    expect(estado.pedidos).toBe(2);
+  });
+
+  it('si no se cruzó ninguna fecha, la segunda consulta sale de la copia', async () => {
+    empezar('2027-02-10T13:00:00-03:00');
+    const { estado, abierta } = await sitioEnHora();
+    expect(await abierta('2027-02-10T13:00:00-03:00')).toBe(true);
+    expect(await abierta('2027-02-10T15:30:00-03:00')).toBe(true);
+    expect(estado.pedidos).toBe(1);
+  });
+
+  it('sin cruzar fechas, a las 3 horas se vuelve a pedir como siempre', async () => {
+    empezar('2027-02-10T13:00:00-03:00');
+    const { estado, abierta } = await sitioEnHora();
+    await abierta('2027-02-10T13:00:00-03:00');
+    await abierta('2027-02-10T16:01:00-03:00');
+    expect(estado.pedidos).toBe(2);
+  });
+});
+
+// Leído el 01/03/2030 a las 07:00 de Argentina; después la sesión vence y las ventanas no se pueden releer.
+const VENTANA = { sede: null, nombre: 'Inscripción 1er cuatrimestre', tipo: 'inscripcion', abierta: true, desde: '2030-02-25', hasta: '2030-03-05T18:00', link: 'https://inscripcionespia.uade.edu.ar/x?param=F' };
+const CLASE = { clase: '3376', codigo: '9.9.102', materia: 'MATERIA', sede: 'CENTRO', turno: 'NOCHE', dias: ['L'], horario: '18:30', desde: '2030-03-10', hasta: '2030-07-10' };
+async function conSesionQueVence(ventana: Record<string, unknown> = VENTANA) {
+  empezar('2030-03-01T10:00:00Z');
+  const estado = { vencida: false };
+  const { SessionExpiredError } = await import('../src/net/session.js');
+  const insc = {
+    ventanas: async () => { if (estado.vencida) throw new SessionExpiredError('Inscripciones'); return [ventana]; },
+    linkProgramacion: async () => '/x',
+    cronograma: async () => ({ url: 'https://inscripciones.uade.edu.ar/c.jpg', alt: 'Cronograma', mimeType: 'image/jpeg', bytes: new Uint8Array([1]) }),
+  };
+  const wc = { oferta: async () => [CLASE], historial: async () => ({ carrera: 'X', materias: [] }), cursada: async () => ({ aulas: [] }) };
+  const pia = { buscar: async () => ({ clases: [], materias: [] }) };
+  const { server, tools } = servidorFalso();
+  (await import('../src/tools/pia.js')).registerPiaTools(server, PERMISOS, wc as never, insc as never, pia as never);
+  (await import('../src/tools/inscripciones.js')).registerInscripcionesTools(server, PERMISOS, wc as never, insc as never);
+  const vencer = (iso: string) => { estado.vencida = true; ahora(iso); };
+  return { tools, vencer };
+}
+const RESUMEN = { kind: 'class', subject: '9.9.102', classNumber: '3376' };
+const COPIA = /copia guardada el 01\/03\/2030 07:00 \(no se pudo actualizar: sesión vencida\)/;
+
+describe('con una copia que no se pudo actualizar', () => {
+  it('pia_prepare_enrollment no afirma que una ventana que cerró hace 16 días está abierta, y dice de cuándo es la copia', async () => {
+    const { tools, vencer } = await conSesionQueVence();
+    expect(texto(await tools.pia_prepare_enrollment!(RESUMEN))).toContain('Ventanas abiertas: Inscripción 1er cuatrimestre');
+    vencer('2030-03-21T10:00:00Z'); // cerró el 05/03 a las 18:00
+    const r = await tools.pia_prepare_enrollment!(RESUMEN);
+    expect(r.isError).toBe(true);
+    expect(texto(r)).toContain('No hay ninguna ventana de inscripción a materias abierta ahora.');
+    expect(texto(r)).toMatch(COPIA);
+  });
+
+  it('pia_prepare_enrollment, con la ventana todavía abierta, da el resumen y dice de cuándo es la copia', async () => {
+    const { tools, vencer } = await conSesionQueVence();
+    await tools.pia_prepare_enrollment!(RESUMEN);
+    vencer('2030-03-03T10:00:00Z');
+    const r = await tools.pia_prepare_enrollment!(RESUMEN);
+    expect(r.isError).toBeUndefined();
+    expect(texto(r)).toContain('Ventanas abiertas: Inscripción 1er cuatrimestre');
+    expect(texto(r)).toMatch(COPIA);
+  });
+
+  it('uade_enrollment_windows: la ventana figura cerrada y la respuesta dice de cuándo es la copia', async () => {
+    const { tools, vencer } = await conSesionQueVence();
+    await tools.uade_enrollment_windows!({});
+    vencer('2030-03-21T10:00:00Z');
+    const r = JSON.parse(texto(await tools.uade_enrollment_windows!({})));
+    expect(r.ventanas[0].abierta).toBe(false);
+    expect(r.aviso).toMatch(COPIA);
+  });
+
+  it('una ventana que abrió después de la lectura figura abierta', async () => {
+    const { tools, vencer } = await conSesionQueVence({ ...VENTANA, abierta: false, desde: '2030-03-02T12:00', link: undefined });
+    expect(JSON.parse(texto(await tools.uade_enrollment_windows!({}))).ventanas[0].abierta).toBe(false);
+    vencer('2030-03-03T10:00:00Z');
+    expect(JSON.parse(texto(await tools.uade_enrollment_windows!({}))).ventanas[0].abierta).toBe(true);
+  });
+
+  it('una ventana sin fechas legibles respeta lo que dice la página', async () => {
+    const { tools, vencer } = await conSesionQueVence({ ...VENTANA, desde: null, hasta: null });
+    await tools.uade_enrollment_windows!({});
+    vencer('2030-03-21T10:00:00Z');
+    const r = JSON.parse(texto(await tools.uade_enrollment_windows!({})));
+    expect(r.ventanas[0].abierta).toBe(true);
+    expect(r.aviso).toMatch(COPIA);
+  });
+
+  it('uade_enrollment_schedule dice de cuándo son las ventanas y no las da por abiertas', async () => {
+    const { tools, vencer } = await conSesionQueVence();
+    await tools.uade_enrollment_schedule!({ file: false });
+    vencer('2030-03-21T10:00:00Z');
+    const r = JSON.parse(texto(await tools.uade_enrollment_schedule!({ file: false })));
+    expect(r.ventanasDeInscripcion[0].abierta).toBe(false);
+    expect(r.avisoDeVentanas).toMatch(COPIA);
+  });
+
+  it('pia_class_search dice de cuándo son las ventanas', async () => {
+    const { tools, vencer } = await conSesionQueVence();
+    const args = { subjects: ['9.9.102'] };
+    expect(JSON.parse(texto(await tools.pia_class_search!(args))).aviso).toBeUndefined();
+    vencer('2030-03-03T10:00:00Z');
+    expect(JSON.parse(texto(await tools.pia_class_search!(args))).aviso).toMatch(COPIA);
+    vencer('2030-03-21T10:00:00Z');
+    const r = await tools.pia_class_search!(args);
+    expect(r.isError).toBe(true);
+    expect(texto(r)).toMatch(COPIA);
+  });
+});

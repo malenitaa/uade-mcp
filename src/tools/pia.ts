@@ -21,6 +21,7 @@ import { resumenClase, resumenPrevio } from '../sources/pia/alta.js';
 import { Pia } from '../sources/pia/index.js';
 import { WebCampus } from '../sources/webcampus/index.js';
 import { READ_ONLY, run } from './common.js';
+import { avisoDeCopia, leerVentanas } from './ventanas.js';
 
 const CONFIRMAR_MS = 5 * 60_000;
 
@@ -46,24 +47,47 @@ export function registerPiaTools(
       ventanaEnUso = false;
     }
   };
-  const ventanas = async () => (await cache.get('ventanas', TTL.corto, () => insc.ventanas())).value;
-  const fuentesClase = {
-    ventanas,
-    oferta: async (materia: string) => (await cache.get(`oferta:${materia}`, TTL.medio, async () => wc.oferta(await insc.linkProgramacion(), materia))).value,
+  // Lo que una tool arma con una copia que no se pudo actualizar lo dice, con la fecha de la copia:
+  // en la respuesta y también si termina en error ("no hay ninguna ventana abierta" según esa copia).
+  const conAvisos = async (fn: (avisos: Set<string>) => Promise<string | object>): Promise<string | object> => {
+    const avisos = new Set<string>();
+    let r: string | object;
+    try {
+      r = await fn(avisos);
+    } catch (err) {
+      if (avisos.size && err instanceof Error) err.message = [err.message, ...avisos].join(' ');
+      throw err;
+    }
+    if (!avisos.size) return r;
+    return typeof r === 'string' ? [r, ...avisos].join('\n') : { ...r, aviso: [...avisos].join(' ') };
   };
-  const fuentesPrevio = {
-    ventanas,
-    examenes: async (materia: string) => (await cache.get(`previos:${materia}`, TTL.medio, () => wc.examenesPrevios(materia))).value.examenes.filter((e) => e.codigo === materia || e.codigo.replace(/^[A-Z]/, '') === materia),
+  const leido = <V>(avisos: Set<string>, que: string, r: { value: V; actualizado: string }): V => {
+    const aviso = avisoDeCopia(que, r.actualizado);
+    if (aviso) avisos.add(aviso);
+    return r.value;
+  };
+  const ventanas = async (avisos: Set<string>) => {
+    const r = await leerVentanas(insc);
+    if (r.aviso) avisos.add(r.aviso);
+    return r.ventanas;
+  };
+  const fuentesClase = (avisos: Set<string>) => ({
+    ventanas: () => ventanas(avisos),
+    oferta: async (materia: string) => leido(avisos, 'la programación de clases sale', await cache.get(`oferta:${materia}`, TTL.medio, async () => wc.oferta(await insc.linkProgramacion(), materia))),
+  });
+  const fuentesPrevio = (avisos: Set<string>) => ({
+    ventanas: () => ventanas(avisos),
+    examenes: async (materia: string) => leido(avisos, 'el cronograma de previos sale', await cache.get(`previos:${materia}`, TTL.medio, () => wc.examenesPrevios(materia))).examenes.filter((e) => e.codigo === materia || e.codigo.replace(/^[A-Z]/, '') === materia),
     puedeRendir: async (materia: string) => {
       const [h, c] = await Promise.all([cache.get('historial:', TTL.dia, () => wc.historial()), cache.get('correlativas:', TTL.semana, () => wc.correlativas())]);
-      const e = elegibilidad(h.value.materias, c.value);
+      const e = elegibilidad(leido(avisos, 'el historial sale', h).materias, leido(avisos, 'las correlativas salen', c));
       if (e.rendir.some((m) => m.codigo === materia)) return { ok: true };
       const b = e.rendirBloqueadas.find((m) => m.codigo === materia);
       if (b) return { ok: false, motivo: `faltan aprobar ${b.faltan!.join(', ')}` };
       const s = h.value.materias.find((m) => m.codigo === materia)?.situacion;
       return { ok: false, motivo: s ? `la materia figura como ${s.replace('_', ' ')}, no como final pendiente` : 'no está en tu plan' };
     },
-  };
+  });
 
   server.registerTool(
     'pia_class_search',
@@ -80,9 +104,8 @@ export function registerPiaTools(
       annotations: READ_ONLY,
     },
     ({ subjects, window, shift, days }) =>
-      run(granted, 'pia.leer', async () => {
-        const ventanas = (await cache.get('ventanas', TTL.corto, () => insc.ventanas())).value;
-        const abiertas = ventanas.filter((v) => v.tipo === 'inscripcion' && v.abierta && v.link);
+      run(granted, 'pia.leer', () => conAvisos(async (avisos) => {
+        const abiertas = (await ventanas(avisos)).filter((v) => v.tipo === 'inscripcion' && v.abierta && v.link);
         const ventana = window ? abiertas.find((v) => v.nombre.toLowerCase().includes(window.toLowerCase())) : abiertas[0];
         if (!ventana?.link) {
           throw new Error(abiertas.length ? `No hay una ventana abierta que se llame "${window}". Abiertas: ${abiertas.map((v) => v.nombre).join('; ')}.` : 'No hay ninguna ventana de inscripción abierta ahora.');
@@ -97,7 +120,7 @@ export function registerPiaTools(
           materias: materias.map((m) => ({ codigo: m.codigo, materia: m.materia, anio: m.anio, regimen: m.regimen, estado: m.info ?? (m.chk ? 'con clases' : 'no elegible') })),
           clases: clases.map(({ claseId: _id, btnAlta: _b, ...c }) => c),
         };
-      }),
+      })),
   );
 
   server.registerTool(
@@ -114,11 +137,11 @@ export function registerPiaTools(
       annotations: READ_ONLY,
     },
     ({ kind, subject, classNumber }) =>
-      run(granted, 'pia.leer', async () => {
-        if (kind === 'exam') return resumenPrevio(fuentesPrevio, subject);
+      run(granted, 'pia.leer', () => conAvisos(async (avisos) => {
+        if (kind === 'exam') return resumenPrevio(fuentesPrevio(avisos), subject);
         if (!classNumber) throw new Error('Para una materia hace falta el número de clase (classNumber).');
-        return resumenClase(fuentesClase, subject, classNumber);
-      }),
+        return resumenClase(fuentesClase(avisos), subject, classNumber);
+      })),
   );
 
   server.registerTool(
@@ -149,12 +172,12 @@ export function registerPiaTools(
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     ({ shift, year }) =>
-      run(granted, 'pia.leer', async () => {
-        const ventana = (await ventanas()).find((v) => v.tipo === 'pack' && v.abierta && v.link);
+      run(granted, 'pia.leer', () => conAvisos(async (avisos) => {
+        const ventana = (await ventanas(avisos)).find((v) => v.tipo === 'pack' && v.abierta && v.link);
         if (!ventana?.link) throw new ErrorDeUso('No hay una ventana de inscripción a packs abierta ahora (mirá uade_enrollment_windows).');
         const r = await conVentana(async () => buscarPacks(await pagina(), ventana.link!, { turno: shift, anio: year }));
         return { ventana: ventana.nombre, ...r, nota: 'Nada se agregó al carrito. La ventana de PIA queda abierta.' };
-      }),
+      })),
   );
 
   server.registerTool(
@@ -227,20 +250,20 @@ export function registerPiaTools(
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
     ({ kind, subject, classNumber, window, shift }, extra) =>
-      run(granted, 'pia.carrito', async () => {
+      run(granted, 'pia.carrito', () => conAvisos(async (avisos) => {
         const confirmar = confirmarCon(extra.signal);
         if (!server.server.getClientCapabilities()?.elicitation) {
           throw new ConfirmationError('Tu cliente MCP no soporta confirmaciones (elicitation), así que no se puede agregar nada al carrito. Usá uade_open_enrollment_site y hacelo en la ventana.');
         }
         const tipo = kind === 'exam' ? 'examenes' : 'inscripcion';
-        const abiertas = (await ventanas()).filter((v) => v.tipo === tipo && v.abierta && v.link);
+        const abiertas = (await ventanas(avisos)).filter((v) => v.tipo === tipo && v.abierta && v.link);
         const ventana = window ? abiertas.find((v) => v.nombre.toLowerCase().includes(window.toLowerCase())) : abiertas[0];
         if (!ventana?.link) {
           throw new Error(abiertas.length ? `No hay una ventana abierta que se llame "${window}". Abiertas: ${abiertas.map((v) => v.nombre).join('; ')}.` : `No hay ninguna ventana de inscripción a ${kind === 'exam' ? 'exámenes previos' : 'materias'} abierta ahora.`);
         }
         const pantalla = 'Nada se envió: la persona revisa la pantalla final en la ventana y aprieta Finalizar si está de acuerdo (o Cancelar / Volver, o borra del carrito).';
         if (kind === 'exam') {
-          const resumen = await resumenPrevio(fuentesPrevio, subject);
+          const resumen = await resumenPrevio(fuentesPrevio(avisos), subject);
           const link = ventana.link;
           const r = await conVentana(async () => llevarAFinalExamen(await pagina('examenes'), link, { codigo: subject, clase: classNumber }, (detalle) => confirmar(`${resumen}\n\n${detalle}`)));
           return r.pantalla === 'terminos'
@@ -249,7 +272,7 @@ export function registerPiaTools(
         }
         if (!classNumber) throw new Error('Para una materia hace falta el número de clase (classNumber).');
         // Valida contra la oferta que la clase existe y arma el mismo resumen que pia_prepare_enrollment.
-        const resumen = await resumenClase(fuentesClase, subject, classNumber);
+        const resumen = await resumenClase(fuentesClase(avisos), subject, classNumber);
         const link = ventana.link;
         const { form: _form, ...final } = await conVentana(async () => llevarAFinalizar(await pagina('materias'), link, { codigo: subject, clase: classNumber, turno: shift }, (detalle) => confirmar(`${resumen}\n\n${detalle}`)));
         return {
@@ -259,7 +282,7 @@ export function registerPiaTools(
           resumenArancelario: final.aranceles,
           terminosYCondiciones: final.terminos,
         };
-      }),
+      })),
   );
 
 }
