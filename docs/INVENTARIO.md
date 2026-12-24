@@ -368,8 +368,10 @@ uno está confirmado con la tool que debería responderlo (07/11/2026).
    `webcampus_section carreras` solo lee el índice: devuelve nombres de carreras, no materias, y lo
    recorta (9.480 caracteres, tope 8.000). El MCP solo conoce el plan propio (historial).
 6. **Secciones recortadas sin `query`.** Deportes (11.380 caracteres) y Carreras (9.480) pasan el tope
-   de 8.000 de `webcampus_section`. Con `query` se encuentra lo que se busca; sin `query` el final de la
-   página no llega. Menor: el modelo ya pasa `query` casi siempre.
+   de 8.000 de `webcampus_section`. El tope es solo de lo que se muestra: la copia local guarda el
+   texto entero y con `query` se busca en todo, también pasado el carácter 8.000. Sin `query` el final
+   de la página no llega y la respuesta lo dice ("recortado: pasá query para buscar una parte"). Lo
+   mismo vale para cada PDF de `uade_academic_calendar`, con tope de 20.000.
 7. **Sitio oficial.** Nada de www.uade.edu.ar se lee (no está en la allowlist). Lo que **solo** está
    ahí y le sirve a quien cursa: cronograma de becas, reinscripciones, preguntas frecuentes, sedes con
    direcciones, pasantías y búsquedas laborales, cursada intensiva. El resto (becas, código de

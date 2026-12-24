@@ -138,3 +138,20 @@ describe('webcampus_section con query', () => {
     expect(JSON.parse(r.content[0]!.text!).enImagenes).toContain('buscá "Belgrano" ahí');
   });
 });
+
+describe('webcampus_section sin query', () => {
+  it('una sección larga llega recortada a 8.000 caracteres y lo dice (el texto entero queda para query)', async () => {
+    const { registerSeccionesTools } = await import('../src/tools/secciones.js');
+    const { Secciones } = await import('../src/sources/webcampus/secciones.js');
+    let handler!: (a: Record<string, unknown>) => Promise<{ content: { type: string; text?: string }[] }>;
+    const fake = { registerTool: (n: string, _c: unknown, h: typeof handler) => { if (n === 'webcampus_section') handler = h; } } as unknown as McpServer;
+    const html = `<div id="ctl00_ContentPlaceHolderMain_pnl"><p>${'Reglamento del gimnasio. '.repeat(600)}</p><p>Dato del final.</p></div>`;
+    const client = { get: async (p: string) => ({ url: new URL(p, 'https://www.webcampus.uade.edu.ar'), bytes: new TextEncoder().encode(html), html }) };
+    registerSeccionesTools(fake, new Set(['webcampus.leer']), new Secciones(client as never), {} as never);
+    const r = JSON.parse((await handler({ section: 'deportes' })).content[0]!.text!) as { texto: string; recortado: boolean };
+    expect(r.recortado).toBe(true);
+    expect(r.texto.length).toBeLessThan(8100);
+    expect(r.texto).toMatch(/recortado: pasá query para buscar una parte\)$/);
+    expect(r.texto).not.toContain('Dato del final');
+  });
+});
