@@ -21,11 +21,19 @@ export interface ArancelCarrera {
   cuotaMensualPorMateria: PorTurno | null;
 }
 
+// Una carrera online (código con V). Va sin monto: su fila trae un solo valor y el texto del PDF
+// lo deja suelto, lejos de la fila, así que no se puede saber con certeza cuál es el suyo.
+export interface CarreraOnline {
+  codigo: string;
+  carrera: string;
+}
+
 export interface Aranceles {
   vigenciaDesde: string | null; // ISO
   derechoAdmision: number | null;
   derechoAdmisionCosta: number | null;
   carreras: ArancelCarrera[];
+  online: CarreraOnline[];
   notas: string[];
 }
 
@@ -37,6 +45,8 @@ const VALOR = '(\\d{1,3}(?:\\.\\d{3})+|----)';
 // código (P = Costa Argentina; los V = online se saltean: su fila no trae tres valores), nombre sin
 // dígitos (así nunca se come el código de la fila siguiente) y tres valores.
 const FILA = new RegExp(`(?<![\\d.])(P?\\d{1,4})\\s+([^\\d]{3,120}?)\\s+${VALOR}\\s+${VALOR}\\s+${VALOR}(?![\\d.])`, 'g');
+
+const FILA_ONLINE = /(?<![\w.])(V\d{1,4})\s+([^\d]{3,120}?\(ONLINE\))/gi;
 
 const num = (s: string): number | null => (s === '----' ? null : Number(s.replace(/\./g, '')));
 const limpiar = (s: string): string => s.replace(/\s+/g, ' ').replace(/\s*\(\*+\)\s*$/, '').trim();
@@ -75,6 +85,9 @@ export function parseAranceles(texto: string, minimoCarreras = MIN_CARRERAS_ARAN
     throw new PageChangedError(`tabla de aranceles (el PDF cambió de formato: ${carreras.length} carreras legibles; consultá el texto con webcampus_section aranceles_pdf)`);
   }
 
+  const online = new Map<string, CarreraOnline>();
+  for (const m of t.matchAll(FILA_ONLINE)) online.set(m[1]!, { codigo: m[1]!, carrera: m[2]!.replace(/\s+/g, ' ').trim() });
+
   const vig = t.match(/VIGENTES A PARTIR DEL (\d{1,2})\/(\d{1,2})\/(\d{4})/);
   const admision = t.match(/Derecho de Admisión (\d[\d.]*)/);
   const admisionCosta = t.match(/Derecho de Admisión - Costa Argentina (\d[\d.]*)/);
@@ -88,6 +101,7 @@ export function parseAranceles(texto: string, minimoCarreras = MIN_CARRERAS_ARAN
     derechoAdmision: admision ? num(admision[1]!) : null,
     derechoAdmisionCosta: admisionCosta ? num(admisionCosta[1]!) : null,
     carreras,
+    online: [...online.values()],
     notas,
   };
 }
@@ -105,6 +119,17 @@ export function coincidencia(consulta: string, carrera: string): number {
   if (!q.length) return 0;
   const ok = q.filter((w) => c.some((x) => x.startsWith(w) || w.startsWith(x))).length;
   return ok / q.length;
+}
+
+// Las carreras online que coinciden con la consulta (misma vara que buscarCarrera): candidatas.
+export function buscarOnline(a: Aranceles, consulta: string): CarreraOnline[] {
+  return a.online.filter((o) => coincidencia(consulta, o.carrera) >= 0.6);
+}
+
+// La versión online de una carrera presencial: la fila con el mismo nombre más "(ONLINE)".
+export function versionOnline(a: Aranceles, c: ArancelCarrera): CarreraOnline | undefined {
+  const nombre = (s: string) => tokens(s).filter((x) => x !== 'online').sort().join(' ');
+  return a.online.find((o) => nombre(o.carrera) === nombre(c.carrera));
 }
 
 export function buscarCarrera(a: Aranceles, consulta: string, maximo = 5): ArancelCarrera[] {
