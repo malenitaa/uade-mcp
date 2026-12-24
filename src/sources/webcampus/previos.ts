@@ -4,6 +4,7 @@ import * as cheerio from 'cheerio';
 import { Unzip, UnzipInflate } from 'fflate';
 import { readSheet } from 'read-excel-file/node';
 import { parseFecha } from './parse.js';
+import { MATERIA } from '../../codigos.js';
 
 export interface ExamenPrevio {
   sede: string;
@@ -111,7 +112,7 @@ const palabras = (s: string) => norm(s).replace(/[^A-Z0-9 ]/g, ' ').split(/\s+/)
 // tildes ni el orden ("gestión de las personas" ~ "Gestión de Personas en Organizaciones…").
 export function coincide(e: ExamenPrevio, consulta: string): boolean {
   const q = consulta.trim();
-  if (/^[A-Z]?\d+(\.\d+)+$/i.test(q)) return e.codigo.replace(/^[A-Z]/i, '') === q.replace(/^[A-Z]/i, '');
+  if (MATERIA.test(q.toUpperCase())) return e.codigo.replace(/^[A-Z]/i, '') === q.replace(/^[A-Z]/i, '');
   const nombre = palabras(e.materia);
   const buscadas = palabras(q);
   return buscadas.length > 0 && buscadas.every((w) => nombre.some((n) => n === w || (w.length >= 4 && n.startsWith(w))));

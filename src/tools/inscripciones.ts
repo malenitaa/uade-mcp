@@ -20,6 +20,7 @@ import { fragmentos } from '../sources/docs/fragmentos.js';
 import { UNTRUSTED_NOTE } from '../untrusted.js';
 import { CON_IMAGENES, READ_ONLY, run, type Imagen } from './common.js';
 import { leerVentanas } from './ventanas.js';
+import { MATERIA, PLAN } from '../codigos.js';
 
 // Imágenes de los avisos de la pestaña Importante: mismo sitio, con tope de cantidad y de bytes como
 // los banners del home. Una que no se puede bajar o pesa de más queda como nota, no se pierde en silencio.
@@ -169,7 +170,7 @@ export function registerInscripcionesTools(
       title: 'Classes offered for a subject',
       description: 'Class schedule published in WebCampus (usually next term; if the next one is not published yet, it is the current one: check the dates). No subject: subjects offered for the degree. With subject code: its classes (campus, shift, weekdays, time, dates, how it is passed). Does not say what a class costs or its withdrawal deadline: that is pia_prepare_enrollment.',
       inputSchema: {
-        subject: z.string().regex(/^[A-Z]?\d+(\.\d+)+$/).optional().describe('code, e.g. 3.4.071'),
+        subject: z.string().regex(MATERIA).optional().describe('code, e.g. 3.4.071'),
         shift: z.enum(['MAÑANA', 'TARDE', 'NOCHE', 'ONLINE']).optional(),
       },
       annotations: READ_ONLY,
@@ -192,7 +193,7 @@ export function registerInscripcionesTools(
       description:
         'Read-only. Given up to 6 subject codes, combines one class per subject so that days and times never overlap, ranked by fewer campus days, fewer gaps and fewer campuses. Optional filters: shifts, weekdays (L, M, MI, J, V, S), campuses. Returns the best combinations with class numbers (usable in pia_prepare_enrollment), subjects with no matching class, and the conflicting pairs when no full combination exists. Teachers are not in the offering; webcampus_teachers only covers current courses.',
       inputSchema: {
-        subjects: z.array(z.string().regex(/^[A-Z]?\d+(\.\d+)+$/)).min(1).max(MAX_MATERIAS),
+        subjects: z.array(z.string().regex(MATERIA)).min(1).max(MAX_MATERIAS),
         shifts: z.array(z.enum(['MAÑANA', 'TARDE', 'NOCHE', 'ONLINE', 'INTENSIVO'])).optional(),
         days: z.array(z.enum(['L', 'M', 'MI', 'J', 'V', 'S'])).optional(),
         campuses: z.array(z.string().max(30)).optional(),
@@ -234,7 +235,7 @@ export function registerElegibilidadTools(server: McpServer, granted: ReadonlySe
       title: 'What I can take and which finals I can sit',
       description:
         'Computed from WebCampus only (transcript + the plan\'s prerequisites page): finals the student can sit now (pending final + all prerequisites passed, with regularity expiry), subjects they can take (all prerequisites passed; marked if offered next term), subjects whose prerequisites are only regularized (PIA decides), and blocked ones with what is missing. Use it before the schedule planner or any enrollment question.',
-      inputSchema: { plan: z.string().regex(/^\d+$/).optional() },
+      inputSchema: { plan: z.string().regex(PLAN).optional() },
       annotations: READ_ONLY,
     },
     ({ plan }) =>
@@ -288,7 +289,7 @@ export function registerPlanCuatrimestreTools(
       description:
         'One call for "what can I take, what is offered, build my week": crosses transcript + prerequisites (WebCampus) with the class offering WebCampus publishes (the result says which term it is; tell the student if it is still the current one). Without subjects: lists every subject the student can take and whether it is offered, plus what remains in the plan. With up to 6 subjects (codes): checks each one (can take it? offered?) and returns the best non-overlapping weekly combinations, with class numbers for pia_prepare_enrollment. view=true opens planuade.ar/misemana in the browser with every option in a weekly grid (data travel in the URL fragment, never to a server; the page keeps them only in that browser and can export an .ics). file=true instead writes an HTML grid + .ics to Downloads/uade-mcp. Filters: shifts, days, campuses (e.g. MONSERRAT, BELGRANO, RECOLETA, ONLINE). Intensive summer courses (Costa Argentina) only appear if asked for (shift INTENSIVO or campus Pinamar).',
       inputSchema: {
-        subjects: z.array(z.string().regex(/^[A-Z]?\d+(\.\d+)+$/)).max(MAX_MATERIAS).optional(),
+        subjects: z.array(z.string().regex(MATERIA)).max(MAX_MATERIAS).optional(),
         shifts: z.array(z.enum(['MAÑANA', 'TARDE', 'NOCHE', 'ONLINE', 'INTENSIVO'])).optional(),
         days: z.array(z.enum(['L', 'M', 'MI', 'J', 'V', 'S'])).optional(),
         campuses: z.array(z.string().max(30)).optional(),
