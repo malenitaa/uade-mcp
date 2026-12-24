@@ -17,6 +17,46 @@ describe('caché local cifrada', () => {
     expect(readFileSync(file).toString('latin1')).not.toContain('MATERIA SECRETA');
   });
 
+  it('si la clave se borró o cambió desde afuera (logout en otro proceso), lo que quedó en memoria no se entrega ni vuelve al disco', async () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'c-')), 'cache.enc');
+    const keys = memKeys();
+    const abierto = new Cache(file, keys, true);
+    await abierto.get('historial', 1e9, async () => 'DATOS DE A');
+    new Cache(file, keys, true).destroy(); // lo que hace `uade-mcp logout`
+    expect((await abierto.get('historial', 1e9, async () => 'DATOS DE B')).value).toBe('DATOS DE B');
+    await abierto.get('otra', 1e9, async () => 1);
+    const nuevo = new Cache(file, keys, true);
+    expect((await nuevo.get('historial', 1e9, async () => 'nada')).value).toBe('DATOS DE B');
+  });
+
+  it('un pedido que estaba en curso cuando se borró la clave no se guarda', async () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'c-')), 'cache.enc');
+    const keys = memKeys();
+    const abierto = new Cache(file, keys, true);
+    await abierto.get('x', 1e9, async () => 1);
+    const r = await abierto.get('historial', 1e9, async () => { new Cache(file, keys, true).destroy(); return 'DATOS DE A'; });
+    expect(r.value).toBe('DATOS DE A');
+    expect((await new Cache(file, keys, true).get('historial', 1e9, async () => 'nada')).value).toBe('nada');
+  });
+
+  it('el primer pedido de todos (todavía sin clave) tampoco se guarda si hubo un logout en el medio, ni cae en la copia de quien entra después', async () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'c-')), 'cache.enc');
+    const keys = memKeys();
+    const abierto = new Cache(file, keys, true);
+    await abierto.get('historial', 1e9, async () => { new Cache(file, keys, true).destroy(); return 'DATOS DE A'; });
+    expect((await new Cache(file, keys, true).get('historial', 1e9, async () => 'nada')).value).toBe('nada');
+
+    const file2 = join(mkdtempSync(join(tmpdir(), 'c-')), 'cache.enc');
+    const keys2 = memKeys();
+    const abierto2 = new Cache(file2, keys2, true);
+    await abierto2.get('historial', 1e9, async () => {
+      new Cache(file2, keys2, true).destroy(); // logout de A
+      await new Cache(file2, keys2, true).get('otra', 1e9, async () => 'DE B'); // entra B y crea su clave
+      return 'DATOS DE A';
+    });
+    expect((await new Cache(file2, keys2, true).get('historial', 1e9, async () => 'DATOS DE B')).value).toBe('DATOS DE B');
+  });
+
   it('devuelve lo guardado hasta que vence, y después vuelve a pedir', async () => {
     let t = 0; let pedidos = 0;
     const c = new Cache(join(mkdtempSync(join(tmpdir(), 'c-')), 'cache.enc'), memKeys(), true, () => t);

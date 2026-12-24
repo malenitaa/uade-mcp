@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ErrorDeUso } from '../src/error-de-uso.js';
 import { SessionExpiredError } from '../src/net/session.js';
 import { assertAllowed, PolicyError } from '../src/net/policy.js';
-import { armarReporte, reportarError, tapar } from '../src/report/errores.js';
+import { armarReporte, reportarError, sinQuery, tapar } from '../src/report/errores.js';
 import { PageChangedError } from '../src/sources/webcampus/parse.js';
 
 const dir = () => mkdtempSync(join(tmpdir(), 'rep-'));
@@ -24,6 +24,24 @@ describe('qué se manda', () => {
     expect(tapar('No encontré la clase 99999 de alguien@ejemplo.edu en /Users/alguien/x')).toBe('No encontré la clase <n> de <mail> en <home>/x');
     expect(tapar('No pude descargar "Caso Arcor.pdf" ni “TP Final.docx”')).toBe('No pude descargar "…" ni "…"');
     expect(armarReporte(new TypeError('fetch failed'), 't')).toMatchObject({ tipo: 'TypeError', detalle: 'fetch failed' });
+  });
+  it('de una URL en el mensaje no viaja lo que va después de ? o #: ahí van firmas y tokens', () => {
+    const playwright = 'page.goto: net::ERR_INVALID_AUTH_CREDENTIALS at https://pia.uade.edu.ar/Pia/InscripcionAgregar.aspx?param=FIRMA-ficticia\nCall log:\n  - navigating to "https://pia.uade.edu.ar/Pia/InscripcionAgregar.aspx?param=FIRMA-ficticia"';
+    expect(tapar(playwright)).not.toMatch(/FIRMA|param=/);
+    expect(tapar(playwright)).toContain('net::ERR_INVALID_AUTH_CREDENTIALS at https://pia.uade.edu.ar/Pia/InscripcionAgregar.aspx');
+    expect(armarReporte(new Error('falló https://x.uade.edu.ar/a#token=SECRETO-ficticio y siguió'), 't').detalle).toBe('falló https://x.uade.edu.ar/a y siguió');
+  });
+  it('tampoco viaja la query de un link relativo de PIA (Playwright cita el elemento con sus atributos) ni con el esquema en mayúsculas', () => {
+    const casos = [
+      'locator.click: Timeout 30000ms exceeded.\nCall log:\n  - locator resolved to <a href=InscripcionExamenSeleccionarClase.aspx?param=FIRMA-ficticia>Seleccionar Clases</a>',
+      '<form action=./InscripcionAgregar.aspx?param=FIRMA-ficticia> intercepts pointer events',
+      'navegando a HTTPS://pia.uade.edu.ar/Pia/X.aspx?param=FIRMA-ficticia',
+    ];
+    for (const c of casos) {
+      expect(sinQuery(c), c).not.toMatch(/FIRMA|param=/);
+      expect(sinQuery(c), c).toMatch(/\.aspx/);
+    }
+    expect(sinQuery('No encontré la materia 3.4.071. ¿Es otra?')).toBe('No encontré la materia 3.4.071. ¿Es otra?');
   });
   it('un ErrorDeUso (materias, archivos, carreras en el mensaje) manda solo el tipo, nunca el mensaje', () => {
     const casos = [

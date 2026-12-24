@@ -510,10 +510,10 @@ export function parseDocentes(html: string): Docente[] {
 // no confundir a un compañero con un docente (Teams); nunca se devuelven ni se guardan.
 export function parseIntegrantes(html: string): { docentes: Docente[]; otros: string[] } {
   const $ = cheerio.load(html);
-  requireAnchor($, '#tableintegrantes', 'integrantes del curso');
+  // Si esta página cambió, el error va sin su texto: el modo degradado mostraría a los compañeros.
   const table = $('#tableintegrantes');
   const headers = table.find('thead th').map((_, th) => clean($(th).text()).toLowerCase()).get();
-  if (!headers.includes('rol') || !headers.includes('email')) throw new PageChangedError('integrantes del curso', $.html());
+  if (!table.length || !headers.includes('rol') || !headers.includes('email')) throw new PageChangedError('integrantes del curso');
   const col = (name: string) => headers.indexOf(name);
   const [iNombre, iEmail, iRol] = [col('nombre'), col('email'), col('rol')];
   const docentes: Docente[] = [];

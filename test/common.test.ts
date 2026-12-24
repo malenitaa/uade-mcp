@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { assertOpenableUrl, assertPlanUadeUrl, assertRevealablePath, openInBrowser } from '../src/net/open-browser.js';
 import { buildDraftUrl } from '../src/sources/mail/draft.js';
-import { toArgentineDates } from '../src/tools/common.js';
+import { run, toArgentineDates } from '../src/tools/common.js';
 
 describe('fechas en formato argentino', () => {
   it('convierte ISO a dd/mm/aaaa en cualquier nivel, sin tocar otros textos', () => {
@@ -86,5 +86,17 @@ describe('adjuntos: atajos (symlinks)', () => {
     mkdirSync(join(home, 'Downloads'));
     symlinkSync(join(home, '.ssh', 'id_rsa'), join(home, 'Downloads', 'tp.pdf'));
     expect(() => assertRevealablePath(join(home, 'Downloads', 'tp.pdf'), home)).toThrow();
+  });
+});
+
+describe('errores que le llegan al modelo', () => {
+  it('si un paso falla nombrando una URL, el mensaje no lleva lo que va después de ? o # (el link firmado de PIA)', async () => {
+    const r = await run(new Set(['pia.leer'] as const), 'pia.leer', async () => {
+      throw new Error('page.goto: net::ERR_INVALID_AUTH_CREDENTIALS at https://pia.uade.edu.ar/Pia/InscripcionAgregar.aspx?param=FIRMA-ficticia');
+    });
+    expect(r.isError).toBe(true);
+    const texto = (r.content[0] as { text: string }).text;
+    expect(texto).not.toMatch(/FIRMA|param=/);
+    expect(texto).toContain('net::ERR_INVALID_AUTH_CREDENTIALS at https://pia.uade.edu.ar/Pia/InscripcionAgregar.aspx');
   });
 });

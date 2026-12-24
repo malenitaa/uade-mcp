@@ -15,7 +15,6 @@ export type TemaCalendario = keyof typeof MENU;
 
 const MAX_PDFS = 20;
 const MAX_PAGINAS = 80;
-const MAX_TEXTO = 20_000; // por PDF: las listas de materias de verano y las condiciones MRI entran enteras (medido 03/11/2026: 49 KB entre los 14 PDFs de inscripciones)
 const CACHE_MS = 60 * 60 * 1000;
 const DRE = /^https?:\/\/(www\.)?dre\.uade\.edu\.ar\/.+\.pdf$/i;
 
@@ -99,7 +98,7 @@ export class Calendario {
         docs.push({ url, nombre: nombreDe(url), nivel: item.nivel, texto: `${NO_SE_PUDO_LEER}: ${motivo}; está en el link)` });
         continue;
       }
-      docs.push({ url, nombre: nombreDe(url), nivel: item.nivel, ...(await textoOImagenes(leido.pdf.texto.slice(0, MAX_TEXTO), leido.bytes)) });
+      docs.push({ url, nombre: nombreDe(url), nivel: item.nivel, ...(await textoOImagenes(leido.pdf.texto, leido.bytes)) });
       if (item.nivel < 2) for (const l of leido.pdf.links) if (DRE.test(l)) cola.push({ url: l, nivel: item.nivel + 1 });
     }
     this.cache.set(tema, { at: Date.now(), docs });

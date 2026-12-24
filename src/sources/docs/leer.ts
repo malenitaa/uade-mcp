@@ -64,7 +64,10 @@ export async function leerDocumento(nombre: string, bytes: Uint8Array): Promise<
   else if (ext === 'docx') texto = partesDeZip(bytes, /^word\/document\.xml$/).map((x) => textoDeXml(x, 'w:t')).join('\n');
   else if (ext === 'pptx') {
     const slides = partesDeZip(bytes, /^ppt\/slides\/slide\d+\.xml$/);
-    texto = slides.map((x, i) => `[Diapositiva ${i + 1}] ${textoDeXml(x, 'a:t')}`).join('\n');
+    const textos = slides.map((x) => textoDeXml(x, 'a:t'));
+    // Diapositivas que son solo fotos: sin este aviso volvería "[Diapositiva 1] [Diapositiva 2]" y nada más.
+    if (slides.length && !textos.some(Boolean)) throw new Error('las diapositivas no tienen texto (son solo imágenes)');
+    texto = textos.map((t, i) => `[Diapositiva ${i + 1}] ${t}`).join('\n');
   } else if (ext === 'xlsx') {
     assertXlsxRazonable(bytes, 'El Excel');
     const rows = await readSheet(Buffer.from(bytes));
