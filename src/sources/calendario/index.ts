@@ -15,7 +15,6 @@ export type TemaCalendario = keyof typeof MENU;
 
 const MAX_PDFS = 20;
 const MAX_PAGINAS = 80;
-const CACHE_MS = 60 * 60 * 1000;
 const DRE = /^https?:\/\/(www\.)?dre\.uade\.edu\.ar\/.+\.pdf$/i;
 
 export interface DocumentoCalendario {
@@ -64,14 +63,9 @@ function nombreDe(url: string): string {
 }
 
 export class Calendario {
-  private cache = new Map<TemaCalendario, { at: number; docs: DocumentoCalendario[] }>();
-
   constructor(private readonly client = new WebCampusClient()) {}
 
   async documentos(tema: TemaCalendario): Promise<DocumentoCalendario[]> {
-    const hit = this.cache.get(tema);
-    if (hit && Date.now() - hit.at < CACHE_MS) return hit.docs;
-
     const raiz = await this.client.get(`/Principal.aspx?MenuItemId=${MENU[tema]}`);
     if (!DRE.test(raiz.url.href)) throw new Error('El menú de WebCampus no llevó a un PDF de UADE como se esperaba.');
 
@@ -101,7 +95,6 @@ export class Calendario {
       docs.push({ url, nombre: nombreDe(url), nivel: item.nivel, ...(await textoOImagenes(leido.pdf.texto, leido.bytes)) });
       if (item.nivel < 2) for (const l of leido.pdf.links) if (DRE.test(l)) cola.push({ url: l, nivel: item.nivel + 1 });
     }
-    this.cache.set(tema, { at: Date.now(), docs });
     return docs;
   }
 }

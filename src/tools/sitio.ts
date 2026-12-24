@@ -6,7 +6,7 @@ import { z } from 'zod';
 import type { Permission } from '../auth/permissions.js';
 import { cache, TTL } from '../cache/cache.js';
 import { fragmentos } from '../sources/docs/fragmentos.js';
-import { Sitio, type PaginaSitio } from '../sources/sitio/index.js';
+import { buscarEnSitemap, Sitio, type PaginaSitio } from '../sources/sitio/index.js';
 import { ErrorDeUso } from '../error-de-uso.js';
 import { UNTRUSTED_NOTE } from '../untrusted.js';
 import { CON_IMAGENES, READ_ONLY, run } from './common.js';
@@ -47,7 +47,7 @@ export function registerSitioTools(server: McpServer, granted: ReadonlySet<Permi
           const { value, actualizado } = await leer(page);
           return { actualizado, aviso: UNTRUSTED_NOTE, siNoCoincide: SI_NO_COINCIDE, ...mostrar(value, query) };
         }
-        const resultados = await sitio.buscar(query!);
+        const resultados = buscarEnSitemap((await cache.get('sitio:mapa', TTL.dia, () => sitio.sitemap())).value, query!);
         if (!resultados.length) return { aviso: UNTRUSTED_NOTE, resultados, nota: `No encontré páginas de www.uade.edu.ar con "${query}" en su dirección. Probá con otras palabras.` };
         const { value, actualizado } = await leer(resultados[0]!.pagina);
         return { actualizado, aviso: UNTRUSTED_NOTE, siNoCoincide: SI_NO_COINCIDE, resultados, leida: mostrar(value, query) };

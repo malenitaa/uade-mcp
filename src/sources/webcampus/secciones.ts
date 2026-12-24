@@ -60,7 +60,6 @@ export function guiasEnlazadas(html: string): string[] {
     .map((u) => (u.origin === WEBCAMPUS ? u.pathname : `https://${u.hostname}${u.pathname}`));
   return [...new Set(urls)].slice(0, MAX_GUIAS);
 }
-const CACHE_MS = 60 * 60 * 1000;
 
 export const TEXTO_DOCUMENTO_PESADO = '(Este documento pesa más de 10 MB y el MCP no lo descarga. Abrilo en WebCampus, con tu sesión:';
 
@@ -86,16 +85,12 @@ export function textoPagina(html: string): string {
 }
 
 export class Secciones {
-  private cache = new Map<Seccion, { at: number; data: Omit<TextoSeccion, 'recortado'> }>();
-
   constructor(
     private readonly client = new WebCampusClient(),
     private readonly sharepoint = new SharePointClient(),
   ) {}
 
   private async leer(seccion: Seccion): Promise<Omit<TextoSeccion, 'recortado'>> {
-    const hit = this.cache.get(seccion);
-    if (hit && Date.now() - hit.at < CACHE_MS) return hit.data;
     const destino = SECCIONES[seccion];
     const path = typeof destino === 'number' ? `/Principal.aspx?MenuItemId=${destino}` : destino;
     let r;
@@ -105,16 +100,12 @@ export class Secciones {
       // Un documento que pesa más del tope (Housing, en 11/2026: un PDF con fotos) no se baja: se
       // devuelve el link para abrirlo en WebCampus, sin inventar contenido.
       if (!(err instanceof PolicyError && /demasiado grande/.test(err.message))) throw err;
-      const data = { seccion, fuente: WEBCAMPUS + path, texto: `${TEXTO_DOCUMENTO_PESADO} ${WEBCAMPUS}${path}` };
-      this.cache.set(seccion, { at: Date.now(), data });
-      return data;
+      return { seccion, fuente: WEBCAMPUS + path, texto: `${TEXTO_DOCUMENTO_PESADO} ${WEBCAMPUS}${path}` };
     }
     if (seccion === 'aranceles_pdf') {
       const link = cheerio.load(r.html)('a[href*="sharepoint.com"]').first().attr('href');
       if (!link) throw new PageChangedError('aranceles (link al PDF)', r.html);
-      const data = { seccion, fuente: link, texto: (await leerPdf(await this.sharepoint.descargar(link))).texto };
-      this.cache.set(seccion, { at: Date.now(), data });
-      return data;
+      return { seccion, fuente: link, texto: (await leerPdf(await this.sharepoint.descargar(link))).texto };
     }
     const esPdf = r.bytes[0] === 0x25 && r.bytes[1] === 0x50; // "%P"
     // Un PDF sin texto legible (por ejemplo, "Números ante emergencias", dibujado) va como imágenes.
@@ -139,9 +130,7 @@ export class Secciones {
         }
       }
     }
-    const data: Omit<TextoSeccion, 'recortado'> = { seccion, fuente: r.url.href, texto, imagenes };
-    this.cache.set(seccion, { at: Date.now(), data });
-    return data;
+    return { seccion, fuente: r.url.href, texto, imagenes };
   }
 
   // Texto entero de una sección (sin recortar), para parsers propios.
