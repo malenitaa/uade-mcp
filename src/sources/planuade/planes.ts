@@ -19,6 +19,7 @@ export const PLANES: Record<string, { facultad: Facultad; carrera: string }> = {
   "2622": { facultad: "fadi", carrera: "fdis-licenciatura-en-diseno-textil-e-indumentaria" },
   "2724": { facultad: "fadi", carrera: "fdis-licenciatura-en-diseno-grafico" },
   "2922": { facultad: "faju", carrera: "fcom-licenciatura-en-publicidad" },
+  "3115": { facultad: "face", carrera: "fce-licenciatura-en-recursos-humanos-2" },
   "3124": { facultad: "face", carrera: "fce-licenciatura-en-recursos-humanos" },
   "3221": { facultad: "faju", carrera: "fcjs-abogacia" },
   "3321": { facultad: "faen", carrera: "fcom-licenciatura-en-gastronomia" },

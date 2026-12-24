@@ -22,6 +22,7 @@ import { Pia } from '../sources/pia/index.js';
 import { WebCampus } from '../sources/webcampus/index.js';
 import { READ_ONLY, run } from './common.js';
 import { avisoDeCopia, leerVentanas } from './ventanas.js';
+import { MATERIA, PLAN } from '../codigos.js';
 
 const CONFIRMAR_MS = 5 * 60_000;
 
@@ -96,7 +97,7 @@ export function registerPiaTools(
       description:
         'Read-only. Opens an open enrollment window in PIA (default: the first open one; or pass part of its name, e.g. "Verano") and searches the classes of up to 6 subjects there: campus, shift, weekdays, time, dates, free seats (vacantes), how it is passed, and the conditions PIA makes you accept for that class (e.g. intensive courses with fee retention on withdrawal). Also tells why a subject has no classes ("Sin Clases en el Período"). shift is required when the window offers more than one. Nothing is added to the cart.',
       inputSchema: {
-        subjects: z.array(z.string().regex(/^[A-Z]?\d+(\.\d+)+$/)).min(1).max(6),
+        subjects: z.array(z.string().regex(MATERIA)).min(1).max(6),
         window: z.string().max(60).optional().describe('part of the window name'),
         shift: z.string().max(20).optional().describe('e.g. MAÑANA, NOCHE, INTENSIVO'),
         days: z.array(z.enum(['L', 'M', 'MI', 'J', 'V', 'S'])).optional(),
@@ -131,7 +132,7 @@ export function registerPiaTools(
         'Read-only. What enrolling in a given class or exam would cost and until when it can be withdrawn, before enrolling. kind "class": checks an open subject window and returns the exact summary for that class (code + class number from webcampus_class_offering / the planner). kind "exam": checks the previos window is open, that the student can sit it (transcript + prerequisites) and returns the exam dates from the official schedule. Both say what happens on Finalizar (charges, seat, whether it can be withdrawn). Show the summary verbatim. Nothing is enrolled; to continue, uade_open_enrollment_site.',
       inputSchema: {
         kind: z.enum(['class', 'exam']),
-        subject: z.string().regex(/^[A-Z]?\d+(\.\d+)+$/),
+        subject: z.string().regex(MATERIA),
         classNumber: z.string().regex(/^\d+$/).optional().describe('required for kind "class"'),
       },
       annotations: READ_ONLY,
@@ -188,8 +189,8 @@ export function registerPiaTools(
         'For a student thinking of switching degree (or plan): runs UADE\'s own "Simulación de Equivalencias" (WebCampus › Académico › Consultas, a PIA page) in a visible browser window and returns, per year of the destination plan, each subject with its status: reconocida (recognized with what the student already passed), pendiente (there is an origin subject, not passed yet; condicion carries PIA\'s own text, APROBADA / NO APROBADA / empty) or sin_equivalencia (would have to be taken), plus totals. The site asks for a secure sign-in in a small Microsoft window that the student completes when asked; this server never sees it. Always the signed-in student\'s own record. When avisoDePia is not null (e.g. the equivalences between those two plans are being updated), lead with it: the table may be incomplete. It is a simulation with the equivalences in force today, not a resolution, and it starts no procedure: say so, and pass on the aviso text.',
       inputSchema: {
         destination: z.string().min(2).max(80).optional().describe('destination degree: part of its name (e.g. "ingeniería en informática") or its PIA code; if several match, the error lists the codes'),
-        destinationPlan: z.string().regex(/^[A-Z]?\d{2,6}$/).optional().describe('destination plan code, instead of destination'),
-        originPlan: z.string().regex(/^[A-Z]?\d{2,6}$/).optional().describe('only if the student has more than one plan'),
+        destinationPlan: z.string().regex(PLAN).optional().describe('destination plan code, instead of destination'),
+        originPlan: z.string().regex(PLAN).optional().describe('only if the student has more than one plan'),
         detail: z.boolean().default(false).describe('true: every subject of the destination plan; false: totals and the lists by status'),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
@@ -242,7 +243,7 @@ export function registerPiaTools(
         'Write (needs the pia.carrito permission). In the visible browser window on the student\'s computer, with their session, it walks PIA and, after the student confirms in a dialog that shows exactly what will be added, puts that one item in the cart and continues to the final screen, where it stops and returns what that screen shows. kind "class" (subject + classNumber from webcampus_class_offering / the planner; shift when the window offers more than one): subject window → cart → final screen with cart, fee summary with amounts and due dates, terms. kind "exam" (subject; classNumber only if PIA offers more than one exam class): previos window → cart → "Terminos y Condiciones" screen (text + checkbox, then Continuar leads to "Cálculo de Aranceles" with fee type and payment plan; if PIA skips the terms it returns the fees). It never ticks terms nor presses Continuar or Finalizar: the student does that in the window. One item per call, one call at a time. An exam and a class each stay open in their own tab, so for one of each call it twice and tell the student that both tabs are waiting. A second item of the same kind reuses its tab and replaces that final screen: first ask the student to finish or discard the one that is open. Show the pia_prepare_enrollment summary first.',
       inputSchema: {
         kind: z.enum(['class', 'exam']).default('class'),
-        subject: z.string().regex(/^[A-Z]?\d+(\.\d+)+$/),
+        subject: z.string().regex(MATERIA),
         classNumber: z.string().regex(/^\d+$/).optional().describe('required for kind "class"'),
         window: z.string().max(60).optional().describe('part of the window name'),
         shift: z.string().max(20).optional().describe('kind "class": e.g. MAÑANA, NOCHE, INTENSIVO'),
