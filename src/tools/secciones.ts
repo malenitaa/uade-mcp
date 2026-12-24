@@ -6,7 +6,7 @@ import { cache, TTL } from '../cache/cache.js';
 import { buscarCarrera, parseAranceles } from '../sources/webcampus/aranceles.js';
 import { WebCampus } from '../sources/webcampus/index.js';
 import { fragmentos } from '../sources/docs/fragmentos.js';
-import { recortarSeccion, SECCIONES, Secciones, type Seccion, type TextoSeccion } from '../sources/webcampus/secciones.js';
+import { falloGuia, recortarSeccion, SECCIONES, Secciones, type Seccion, type TextoSeccion } from '../sources/webcampus/secciones.js';
 import { UNTRUSTED_NOTE } from '../untrusted.js';
 import { CON_IMAGENES, READ_ONLY, run } from './common.js';
 import { ErrorDeUso } from '../error-de-uso.js';
@@ -55,7 +55,8 @@ export function registerSeccionesTools(server: McpServer, granted: ReadonlySet<P
       run(granted, 'webcampus.leer', async () => {
         // Clave nueva (v3): la copia local de antes guardaba el texto ya recortado a 8.000 caracteres y
         // query buscaba sobre ese recorte. Ahora se guarda entero y se recorta recién al mostrar.
-        const { value: d, actualizado } = await cache.get(`seccion:v3:${section}`, TTL.semana, () => sec.consultar(section, undefined, true));
+        // Si alguna guía enlazada falló, se guarda por poco tiempo: la próxima consulta la vuelve a intentar.
+        const { value: d, actualizado } = await cache.get(`seccion:v3:${section}`, TTL.semana, () => sec.consultar(section, undefined, true), (s) => ('texto' in s && falloGuia(s) ? TTL.fallo : TTL.semana));
         if (!query) {
           const { imagenes, ...resto } = recortarSeccion(d as TextoSeccion);
           return { actualizado, aviso: UNTRUSTED_NOTE, ...resto, [CON_IMAGENES]: imagenes };

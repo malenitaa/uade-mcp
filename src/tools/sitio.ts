@@ -6,7 +6,7 @@ import { z } from 'zod';
 import type { Permission } from '../auth/permissions.js';
 import { cache, TTL } from '../cache/cache.js';
 import { fragmentos } from '../sources/docs/fragmentos.js';
-import { Sitio, type PaginaSitio } from '../sources/sitio/index.js';
+import { falloDocumento, Sitio, type PaginaSitio } from '../sources/sitio/index.js';
 import { ErrorDeUso } from '../error-de-uso.js';
 import { UNTRUSTED_NOTE } from '../untrusted.js';
 import { CON_IMAGENES, READ_ONLY, run } from './common.js';
@@ -16,7 +16,8 @@ export const SI_NO_COINCIDE =
   'Si esto no coincide con lo que dicen WebCampus o sus PDFs, vale WebCampus. Contalo así: lo de WebCampus como dato, y "en uade.edu.ar indica …, mejor consultarlo".';
 
 export function registerSitioTools(server: McpServer, granted: ReadonlySet<Permission>, sitio = new Sitio()): void {
-  const leer = async (pagina: string) => cache.get(`sitio:${pagina}`, TTL.dia, () => sitio.pagina(pagina));
+  // Si algún PDF enlazado falló, la página se guarda por poco tiempo: la próxima consulta lo vuelve a intentar.
+  const leer = async (pagina: string) => cache.get(`sitio:${pagina}`, TTL.dia, () => sitio.pagina(pagina), (p) => (falloDocumento(p) ? TTL.fallo : TTL.dia));
 
   const mostrar = (p: PaginaSitio, query?: string) => {
     const { imagenes, texto, ...resto } = p;

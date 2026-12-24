@@ -17,12 +17,14 @@ export function registerMailTools(
 ): void {
   // Mails de los equipos docentes de tus materias: cualquier otro destinatario se marca para revisar.
   async function docentesDeMisMaterias(): Promise<Set<string>> {
+    // Si la lista de alguna materia falló, lo que se junta está incompleto: se guarda por poco tiempo.
+    let fallo = false;
     try {
       const { value } = await cache.get('docentes-mis-materias', TTL.dia, async () => {
         const { aulas } = await wc.cursada();
-        const listas = await Promise.all(aulas.map((a) => wc.docentes(a.idAula).catch(() => [])));
+        const listas = await Promise.all(aulas.map((a) => wc.docentes(a.idAula).catch(() => { fallo = true; return []; })));
         return listas.flat().map((d) => d.email?.toLowerCase()).filter((e): e is string => !!e);
-      });
+      }, () => (fallo ? TTL.fallo : TTL.dia));
       return new Set(value);
     } catch {
       return new Set();

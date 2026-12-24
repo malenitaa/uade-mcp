@@ -15,6 +15,7 @@ export const TTL = {
   dia: 24 * HORA, // cursos, docentes, historial
   semana: 7 * 24 * HORA, // calendario, secciones (PDFs)
   mes: 30 * 24 * HORA, // programas de materias (cambian una vez por cuatrimestre, como mucho)
+  fallo: 10 * 60 * 1000, // una lectura con alguna parte que falló: se reintenta pronto (ttlDe)
 } as const;
 
 interface Item {

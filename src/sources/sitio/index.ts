@@ -84,6 +84,10 @@ export function textoSitio(html: string, pagina: string): Omit<PaginaSitio, 'url
 
 const SITEMAP_MS = 24 * 60 * 60 * 1000;
 
+// Un PDF enlazado que no se pudo bajar o abrir: su línea en el texto sigue así, con el link.
+const DOCUMENTO_NO_LEIDO = '] (no se pudo leer: ';
+export const falloDocumento = (p: { texto: string }): boolean => p.texto.includes(DOCUMENTO_NO_LEIDO);
+
 export class Sitio {
   private mapa: { at: number; xml: string } | null = null;
 
@@ -112,7 +116,7 @@ export class Sitio {
         texto += `\n\n[Documento: ${nombre}] ${d.texto}`;
         if (d.imagenes?.length) imagenes = [...(imagenes ?? []), ...d.imagenes];
       } catch {
-        texto += `\n\n[Documento: ${nombre}] (no se pudo leer: ${doc})`;
+        texto += `\n\n[Documento: ${nombre}${DOCUMENTO_NO_LEIDO}${doc})`;
       }
     }
     return { ...p, url: res.url.href, texto, imagenes };

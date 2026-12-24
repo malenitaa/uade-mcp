@@ -62,6 +62,10 @@ export function guiasEnlazadas(html: string): string[] {
 }
 const CACHE_MS = 60 * 60 * 1000;
 
+// Una guía enlazada que no se pudo bajar o abrir: su línea en el texto termina así.
+const GUIA_NO_LEIDA = '] (no se pudo leer)';
+export const falloGuia = (d: { texto: string }): boolean => d.texto.includes(GUIA_NO_LEIDA);
+
 export const TEXTO_DOCUMENTO_PESADO = '(Este documento pesa más de 10 MB y el MCP no lo descarga. Abrilo en WebCampus, con tu sesión:';
 
 export interface TextoSeccion {
@@ -135,7 +139,7 @@ export class Secciones {
           texto += `\n\n[Guía: ${nombre}] ${g.texto}`;
           if (g.imagenes?.length) imagenes = [...(imagenes ?? []), ...g.imagenes];
         } catch {
-          texto += `\n\n[Guía: ${guia}] (no se pudo leer)`;
+          texto += `\n\n[Guía: ${guia}${GUIA_NO_LEIDA}`;
         }
       }
     }

@@ -23,6 +23,8 @@ export interface Lectura {
   url: string; // destino final
   texto?: string;
   nota?: string;
+  // La nota es una falla (sin sesión, el sitio no respondió), no un aviso: se guarda por poco tiempo.
+  fallo?: true;
   // PDF sin texto legible o imagen suelta: sus imágenes, para que el modelo las mire.
   imagenes?: Imagen[];
 }
@@ -44,7 +46,7 @@ export async function leerLink(link: string, deps: { wc: WebCampus; sp: SharePoi
       const { nombre, bytes } = await deps.sp.descargarCompartido(u.href);
       return { url: u.href, ...(await leerBytesOImagenes(nombre, bytes)) };
     } catch (err) {
-      return { url: u.href, nota: (err as Error).message };
+      return { url: u.href, nota: (err as Error).message, fallo: true };
     }
   }
   if (/webcampus\.uade\.edu\.ar$/.test(u.hostname)) {
@@ -56,7 +58,7 @@ export async function leerLink(link: string, deps: { wc: WebCampus; sp: SharePoi
   const final = res.url;
   if (res.fueraDelMcp || !ALLOWED_HOSTS.has(final.hostname)) return { url: final.href, nota: 'Es un sitio fuera del MCP: abrilo vos en el navegador.' };
   if (final.origin === SHAREPOINT) return leerLink(final.href, deps);
-  if (res.status >= 400) return { url: final.href, nota: `El sitio respondió ${res.status}.` };
+  if (res.status >= 400) return { url: final.href, nota: `El sitio respondió ${res.status}.`, fallo: true };
   const nombre = decodeURIComponent(final.pathname.split('/').pop() ?? '');
   if (/\.html?$/i.test(nombre) || /^text\/html/i.test(res.headers.get('content-type') ?? '')) {
     let texto: string;
@@ -120,8 +122,8 @@ export function registerNovedadesTools(server: McpServer, granted: ReadonlySet<P
     ({ newsId, eventId, allEvents, link }) =>
       run(granted, 'webcampus.leer', async () => {
         if (link) {
-          const r = await cache.get(`link:v2:${link}`, TTL.dia, () => leerLink(link, { wc, sp }));
-          const { imagenes, ...resto } = r.value;
+          const r = await cache.get(`link:v2:${link}`, TTL.dia, () => leerLink(link, { wc, sp }), (l) => (l.fallo ? TTL.fallo : TTL.dia));
+          const { imagenes, fallo: _fallo, ...resto } = r.value;
           return { actualizado: r.actualizado, ...resto, aviso: UNTRUSTED_NOTE, [CON_IMAGENES]: imagenes };
         }
         if (eventId) {
@@ -133,6 +135,8 @@ export function registerNovedadesTools(server: McpServer, granted: ReadonlySet<P
           return { actualizado: r.actualizado, eventos: r.value, aviso: UNTRUSTED_NOTE };
         }
         if (newsId) {
+          // Si algún adjunto no se pudo leer, la novedad se guarda por poco tiempo.
+          let fallo = false;
           const r = await cache.get(`novedad:v2:${newsId}`, TTL.dia, async () => {
             const n = await wc.novedad(newsId);
             const adjuntos: { nombre: string; texto?: string; nota?: string; verImagenes?: string }[] = [];
@@ -140,16 +144,18 @@ export function registerNovedadesTools(server: McpServer, granted: ReadonlySet<P
             for (const a of n.adjuntos.slice(0, 4)) {
               try {
                 const l = await leerLink(a, { wc, sp });
+                if (l.fallo) fallo = true;
                 const desde = imagenes.length + 1;
                 imagenes.push(...(l.imagenes ?? []));
                 const verImagenes = l.imagenes?.length ? (l.imagenes.length > 1 ? `${desde} a ${imagenes.length}` : `${desde}`) : undefined;
                 adjuntos.push({ nombre: a.split('/').pop() ?? a, texto: l.texto, nota: l.nota, verImagenes });
               } catch (err) {
+                fallo = true;
                 adjuntos.push({ nombre: a, nota: (err as Error).message });
               }
             }
             return { ...n, adjuntos, imagenes };
-          });
+          }, () => (fallo ? TTL.fallo : TTL.dia));
           const { imagenes, ...novedad } = r.value;
           return { actualizado: r.actualizado, ...novedad, aviso: UNTRUSTED_NOTE, [CON_IMAGENES]: imagenes };
         }
