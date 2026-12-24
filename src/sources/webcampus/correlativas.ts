@@ -2,6 +2,7 @@
 // cuatrimestre, y para cada una el árbol de "correlativas anteriores" que la página dibuja con
 // ECOTree. Se toman solo las directas (hijas de la raíz): las de más abajo son correlativas de esas.
 import * as cheerio from 'cheerio';
+import { MATERIA, PLAN_EN_TITULO } from '../../codigos.js';
 import { PageChangedError } from './parse.js';
 
 const clean = (s: string | undefined): string => (s ?? '').replace(/\s+/g, ' ').trim();
@@ -23,7 +24,7 @@ export function parseCorrelativas(html: string): Correlativas {
   const $ = cheerio.load(html);
   const tbl = $('#ctl00_ContentPlaceHolderMain_tbl_Materias');
   if (!tbl.length) throw new PageChangedError('correlativas del plan', $.html());
-  const plan = clean(tbl.find('td.TablaTitFACU1').first().text()).match(/Plan:\s*(\d+)/)?.[1] ?? null;
+  const plan = clean(tbl.find('td.TablaTitFACU1').first().text()).match(PLAN_EN_TITULO)?.[1] ?? null;
 
   const anteriores = new Map<string, string[]>();
   const script = $('script').map((_, s) => $(s).html() ?? '').get().join('\n');
@@ -44,7 +45,7 @@ export function parseCorrelativas(html: string): Correlativas {
       return;
     }
     const codigo = clean(tds.filter('.materias2').first().text());
-    if (!/^[A-Z]?\d+(\.\d+)+$/.test(codigo)) return;
+    if (!MATERIA.test(codigo)) return;
     materias.push({ codigo, nombre: clean(tds.filter('.materias').first().text()), anio, cuatrimestre, anteriores: anteriores.get(codigo) ?? [] });
   });
   if (!materias.length) throw new PageChangedError('correlativas del plan (sin materias)', $.html());

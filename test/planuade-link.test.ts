@@ -48,4 +48,8 @@ describe('link de importación de PlanUADE', () => {
     expect(() => buildImportLink({ ...historial, plan: '1' })).toThrow('facultad');
     expect(buildImportLink({ ...historial, plan: '1' }, 'face').url).toMatch(/^https:\/\/planuade\.ar\/face#/);
   });
+
+  it('el plan 3115 (Recursos Humanos, sumado a Plan UADE el 03/11/2026) abre en su facultad sin preguntarla', () => {
+    expect(new URL(buildImportLink({ ...historial, plan: '3115' }).url).pathname).toBe('/face');
+  });
 });

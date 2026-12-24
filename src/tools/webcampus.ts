@@ -11,6 +11,7 @@ import { recordatorios, recordatoriosIcs } from '../sources/webcampus/recordator
 import { buscarMateria, CODIGO_MATERIA, partesDelPrograma } from '../sources/webcampus/programas.js';
 import { coincideNombre } from '../sources/webcampus/nombres.js';
 import { ErrorDeUso } from '../error-de-uso.js';
+import { PLAN } from '../codigos.js';
 import { cache, TTL } from '../cache/cache.js';
 import { UNTRUSTED_NOTE } from '../untrusted.js';
 import { CON_IMAGENES, READ_ONLY, run } from './common.js';
@@ -88,7 +89,7 @@ export function registerWebCampusTools(server: McpServer, granted: ReadonlySet<P
     {
       title: 'Transcript',
       description: 'Degree plan status: counts, passed (grade, date), pending finals (with regularity expiry and failed finals), previous failed/absent attempts per subject, current, not taken; average. detail=true for every field (every act of every subject).',
-      inputSchema: { plan: z.string().regex(/^\d+$/).optional(), detail: z.boolean().default(false) },
+      inputSchema: { plan: z.string().regex(PLAN).optional(), detail: z.boolean().default(false) },
       annotations: READ_ONLY,
     },
     ({ plan, detail }) =>
@@ -206,16 +207,21 @@ export function registerWebCampusTools(server: McpServer, granted: ReadonlySet<P
       inputSchema: {
         subject: z.string().min(3).max(80).describe('code like 3.1.024 or part of the name'),
         query: z.string().min(3).max(80).optional(),
-        modality: z.enum(['presencial', 'virtual']).default('presencial'),
+        modality: z.enum(['presencial', 'virtual']).optional().describe('default presencial; virtual when the code starts with V'),
       },
       annotations: READ_ONLY,
     },
-    ({ subject, query, modality }) =>
+    ({ subject, query, modality: pedida }) =>
       read(async () => {
         const s = subject.trim();
-        let codigo = s;
+        // "V3.1.024" (así los publica el cronograma de exámenes) es la variante online de 3.1.024:
+        // el programa se pide sin la letra y, si no se dijo otra cosa, en modalidad virtual.
+        const sinLetra = s.replace(/^[A-Z](?=\d)/i, '');
+        const conLetra = sinLetra !== s && CODIGO_MATERIA.test(sinLetra);
+        let codigo = conLetra ? sinLetra : s;
+        const modality = pedida ?? (conLetra ? 'virtual' : 'presencial');
         let coincidencia: string | undefined;
-        if (!CODIGO_MATERIA.test(s)) {
+        if (!CODIGO_MATERIA.test(codigo)) {
           if (/^[\d.\s]+$/.test(s)) throw new ErrorDeUso(`"${s}" no es un código de materia (tienen la forma 3.1.024).`);
           const h = (await cache.get('historial:', TTL.dia, () => wc.historial())).value;
           const encontradas = buscarMateria(h.materias, s);

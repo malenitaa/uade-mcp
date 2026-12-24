@@ -123,3 +123,14 @@ rechaza antes de salir. Tests: `test/policy.test.ts` y `test/aviso-version.test.
 lo pone primero. `publicar.yml` no publica si `notasDeVersion.version` no es la versión que se
 publica, si `cambios` está vacío o pasa los 300 caracteres, o si `seguridad` no es un booleano; el
 mismo control corre en cada PR (`test/aviso-version.test.ts`).
+
+Antes de publicar, compará el mapa de planes (`src/sources/planuade/planes.ts`) con las carreras de
+Plan UADE: si Plan UADE sumó o cambió una, el mapa queda viejo y `planuade_import_transcript` pide
+la facultad a mano. Con el repo de Plan UADE (`facultades`) al día en su rama principal:
+
+```bash
+node scripts/planuade-planes.cjs <ruta a facultades> /tmp/planes.json
+```
+
+El script escribe los planes en ese JSON y muestra cuántos son (`n`). Si no son los mismos que
+tiene `planes.ts`, sumá o corregí ahí las líneas que difieran, en el mismo formato.

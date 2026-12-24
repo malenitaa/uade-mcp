@@ -5,6 +5,7 @@ import { Unzip, UnzipInflate } from 'fflate';
 import { readSheet } from 'read-excel-file/node';
 import { coincideNombre } from './nombres.js';
 import { parseFecha } from './parse.js';
+import { MATERIA } from '../../codigos.js';
 
 export interface ExamenPrevio {
   sede: string;
@@ -110,6 +111,6 @@ export async function parsePreviosXlsx(bytes: Uint8Array): Promise<ExamenPrevio[
 // con la misma regla que el programa y las clases de consulta (nombres.ts).
 export function coincide(e: ExamenPrevio, consulta: string): boolean {
   const q = consulta.trim();
-  if (/^[A-Z]?\d+(\.\d+)+$/i.test(q)) return e.codigo.replace(/^[A-Z]/i, '') === q.replace(/^[A-Z]/i, '');
+  if (MATERIA.test(q.toUpperCase())) return e.codigo.replace(/^[A-Z]/i, '') === q.replace(/^[A-Z]/i, '');
   return coincideNombre(e.materia, q) !== null;
 }

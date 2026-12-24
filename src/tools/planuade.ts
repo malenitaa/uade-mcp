@@ -10,6 +10,7 @@ import { FACULTADES } from '../sources/planuade/planes.js';
 import { WebCampus } from '../sources/webcampus/index.js';
 import { cache, TTL } from '../cache/cache.js';
 import { run } from './common.js';
+import { PLAN } from '../codigos.js';
 
 export function registerPlanUadeTools(
   server: McpServer,
@@ -23,7 +24,7 @@ export function registerPlanUadeTools(
       title: 'Load the transcript into Plan UADE',
       description: 'Opens planuade.ar in the browser with the student\'s transcript; the student confirms there. open=false returns the link.',
       inputSchema: {
-        plan: z.string().regex(/^\d+$/).optional(),
+        plan: z.string().regex(PLAN).optional(),
         faculty: z.enum(FACULTADES).optional().describe('only if asked'),
         open: z.boolean().default(true),
       },
