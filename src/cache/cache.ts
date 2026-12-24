@@ -108,11 +108,12 @@ export class Cache {
 
   // Devuelve lo guardado si no venció; si no, lo pide, lo guarda y lo devuelve. `actualizado` es la
   // hora en que se leyó de UADE (ISO), para que la respuesta diga qué tan fresco es. `ttlDe` deja
-  // guardar por menos tiempo según lo que salió (una respuesta con partes que fallaron, por ejemplo).
-  async get<T>(key: string, ttl: number, fn: () => Promise<T>, ttlDe?: (value: T) => number): Promise<{ value: T; actualizado: string }> {
+  // guardar por menos tiempo según lo que salió (una respuesta con partes que fallaron, por ejemplo)
+  // y la hora en que se leyó (las ventanas de inscripción valen hasta la próxima apertura o cierre).
+  async get<T>(key: string, ttl: number, fn: () => Promise<T>, ttlDe?: (value: T, at: number) => number): Promise<{ value: T; actualizado: string }> {
     if (this.enabled) {
       const hit = this.load()[key];
-      if (hit && this.now() - hit.at < (ttlDe ? Math.min(hit.ttl, ttlDe(hit.value as T)) : hit.ttl)) return { value: hit.value as T, actualizado: new Date(hit.at).toISOString() };
+      if (hit && this.now() - hit.at < (ttlDe ? Math.min(hit.ttl, ttlDe(hit.value as T, hit.at)) : hit.ttl)) return { value: hit.value as T, actualizado: new Date(hit.at).toISOString() };
     }
     // La clave con la que se pide. Si todavía no hay ninguna se crea acá, antes de pedir: así un
     // logout que ocurra mientras tanto se nota igual.
@@ -140,7 +141,7 @@ export class Cache {
     // se devuelve a quien lo pidió, pero no se guarda.
     const datos = this.enabled && claveAlPedir ? this.load() : null;
     if (datos && mismaClave(claveAlPedir, this.clave)) {
-      datos[key] = { at, ttl: ttlDe ? Math.min(ttl, ttlDe(value)) : ttl, value };
+      datos[key] = { at, ttl: ttlDe ? Math.min(ttl, ttlDe(value, at)) : ttl, value };
       // Lo vencido se conserva hasta 30 días como copia de respaldo; después se descarta.
       for (const [k, v] of Object.entries(datos)) if (at - v.at >= v.ttl + 30 * 24 * HORA) delete datos[k];
       this.save();

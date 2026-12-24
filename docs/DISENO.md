@@ -212,7 +212,7 @@ El cliente HTTP bloquea estas URLs por patrón, aunque haya un bug en otra parte
 | `webcampus_transcript` | Materias aprobadas, con nota y fecha |
 | `uade_eligible_subjects` | Qué podés cursar y qué finales podés rendir, según el historial y las correlativas |
 | `webcampus_account_balance` | Deuda vencida, próximos vencimientos, pagos. **Sin pagar** |
-| `uade_enrollment_windows` (✅) | Ventanas de inscripción con fechas (sitio de inscripciones, misma sesión de Microsoft) |
+| `uade_enrollment_windows` (✅) | Ventanas de inscripción con fechas (sitio de inscripciones, misma sesión de Microsoft). La copia local vale hasta la próxima apertura o cierre; si no se puede releer, abierta o cerrada sale de las fechas y la respuesta dice de cuándo es la copia (`src/tools/ventanas.ts`) |
 | `uade_enrollment_schedule` (✅) | Cronograma de inscripción por turno y aprobadas: UADE lo publica como imagen (`/Content/images/cuadro_inscripciones01.jpg` en la pestaña "Cronograma inscripción"). Se baja con la sesión y se devuelve como contenido de imagen del MCP (`{type:'image'}`), con la cantidad de aprobadas del historial y el turno inferido de los horarios actuales. OCR evaluado y descartado (tesseract.js lee mal los números grandes y baja datos de un host externo) |
 | `uade_enrollment_guide` (✅) | Pestañas Importante (avisos), Instructivos (links) y Preguntas Frecuentes (acordeón `.panel-group`) del home de inscripciones |
 | `webcampus_consultation_classes` (✅) | `Contenidos/MisClasesApoyo.aspx`: postback de carrera, postback de materia, grilla RadGrid devuelta por encabezados |
