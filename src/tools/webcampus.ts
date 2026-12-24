@@ -9,6 +9,7 @@ import { WebCampus } from '../sources/webcampus/index.js';
 import type { MateriaHistorial } from '../sources/webcampus/parse.js';
 import { recordatorios, recordatoriosIcs } from '../sources/webcampus/recordatorios.js';
 import { buscarMateria, CODIGO_MATERIA, partesDelPrograma } from '../sources/webcampus/programas.js';
+import { coincideNombre } from '../sources/webcampus/nombres.js';
 import { ErrorDeUso } from '../error-de-uso.js';
 import { PLAN } from '../codigos.js';
 import { cache, TTL } from '../cache/cache.js';
@@ -219,6 +220,7 @@ export function registerWebCampusTools(server: McpServer, granted: ReadonlySet<P
         const conLetra = sinLetra !== s && CODIGO_MATERIA.test(sinLetra);
         let codigo = conLetra ? sinLetra : s;
         const modality = pedida ?? (conLetra ? 'virtual' : 'presencial');
+        let coincidencia: string | undefined;
         if (!CODIGO_MATERIA.test(codigo)) {
           if (/^[\d.\s]+$/.test(s)) throw new ErrorDeUso(`"${s}" no es un código de materia (tienen la forma 3.1.024).`);
           const h = (await cache.get('historial:', TTL.dia, () => wc.historial())).value;
@@ -226,17 +228,20 @@ export function registerWebCampusTools(server: McpServer, granted: ReadonlySet<P
           if (!encontradas.length) throw new ErrorDeUso(`"${s}" no está en tu plan (${h.carrera}). Si es de otra carrera, pasá el código de la materia (forma 3.1.024).`);
           if (encontradas.length > 1) throw new ErrorDeUso(`"${s}" coincide con varias materias de tu plan: ${encontradas.map((m) => `${m.codigo} ${m.nombre}`).join('; ')}. Preguntale al estudiante cuál y pasá el código.`);
           codigo = encontradas[0]!.codigo;
+          // Una sola, pero no por el nombre entero: se dice cuál es, para que no pase por la que se pidió.
+          if (coincideNombre(encontradas[0]!.nombre, s) === 'parcial') coincidencia = `"${s}" no es el nombre entero de ninguna materia de tu plan: va el programa de ${codigo} ${encontradas[0]!.nombre}, la única que coincide en parte. Si el estudiante hablaba de otra, pedile el código.`;
         }
         const { value: p, actualizado } = await cache.get(`programa:${codigo}:${modality}`, TTL.mes, () => wc.programa(codigo, modality));
         const { texto, imagenes, ...datos } = p;
         if (query && !imagenes) {
           const partes = partesDelPrograma(texto, query);
-          return { actualizado, aviso: UNTRUSTED_NOTE, ...datos, partes: partes.length ? partes : [`No aparece "${query}" en el programa; pedilo sin query para leerlo entero.`] };
+          return { actualizado, aviso: UNTRUSTED_NOTE, coincidencia, ...datos, partes: partes.length ? partes : [`No aparece "${query}" en el programa; pedilo sin query para leerlo entero.`] };
         }
         const recortado = texto.length > MAX_PROGRAMA;
         return {
           actualizado,
           aviso: UNTRUSTED_NOTE,
+          coincidencia,
           ...datos,
           texto: recortado ? `${texto.slice(0, MAX_PROGRAMA)} … (recortado: pasá query para buscar una parte)` : texto,
           recortado: recortado || undefined,
