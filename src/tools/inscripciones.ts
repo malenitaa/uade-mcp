@@ -234,7 +234,7 @@ export function registerElegibilidadTools(server: McpServer, granted: ReadonlySe
     {
       title: 'What I can take and which finals I can sit',
       description:
-        'Computed from WebCampus only (transcript + the plan\'s prerequisites page): finals the student can sit now (pending final + all prerequisites passed, with regularity expiry), subjects they can take (all prerequisites passed; marked if offered next term), subjects whose prerequisites are only regularized (PIA decides), and blocked ones with what is missing. Use it before the schedule planner or any enrollment question.',
+        'Computed from WebCampus only (transcript + the plan\'s prerequisites page): finals the student can sit now (pending final + all prerequisites passed, with regularity expiry), subjects they can take (all prerequisites passed; marked if offered next term), subjects whose prerequisites are only regularized (PIA decides), subjects that depend on what the student is taking now (siAprobasLoQueEstasCursando: NOT available yet, only once those are passed, or regularized if PIA allows it; each one says what it depends on), and blocked ones with what is missing. Use it before the schedule planner or any enrollment question.',
       inputSchema: { plan: z.string().regex(PLAN).optional() },
       annotations: READ_ONLY,
     },
@@ -264,9 +264,10 @@ export function registerElegibilidadTools(server: McpServer, granted: ReadonlySe
           rendirBloqueadas: e.rendirBloqueadas,
           podesCursar: marcar(e.cursar),
           cursarConCorrelativasRegularizadas: marcar(e.cursarConRegularizadas),
+          siAprobasLoQueEstasCursando: marcar(e.cursarSiTerminasLoActual.map(({ faltan, ...m }) => ({ ...m, depende: faltan }))),
           cursarBloqueadas: e.cursarBloqueadas,
           cursando: e.cursando,
-          nota: 'Rendir: final pendiente y correlativas anteriores aprobadas. La regla exacta para cursar con correlativas solo regularizadas la aplica PIA (muestra solo las materias habilitadas). La regularidad vence a los 2 años de regularizada.',
+          nota: 'Rendir: final pendiente y correlativas anteriores aprobadas. La regla exacta para cursar con correlativas solo regularizadas la aplica PIA (muestra solo las materias habilitadas). La regularidad vence a los 2 años de regularizada. siAprobasLoQueEstasCursando: todavía no las podés cursar; dependen de que termines las materias de "depende" (si quedan solo regularizadas, PIA confirma).',
         };
       }),
   );

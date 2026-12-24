@@ -52,7 +52,7 @@ tenerlo instalado: `npm i -g uade-mcp` y después `uade-mcp login`.
 - **Seguir la última** (lo de arriba, `npx -y uade-mcp`): cada vez que tu cliente arranca el MCP, `npx` le
   pregunta a npm cuál es la última versión y, si cambió, baja esa. Para actualizar alcanza con cerrar y
   volver a abrir el cliente. No elegís cuándo cambia.
-- **Fijar una versión** (`claude mcp add uade -- npx -y uade-mcp@0.8.0`): queda en esa hasta que cambies el
+- **Fijar una versión** (`claude mcp add uade -- npx -y uade-mcp@0.9.0`): queda en esa hasta que cambies el
   número en la config de tu cliente. Elegís vos cuándo actualizar.
 - **Instalado con `npm i -g`:** queda la que instalaste; se actualiza con `npm i -g uade-mcp@latest`.
 
