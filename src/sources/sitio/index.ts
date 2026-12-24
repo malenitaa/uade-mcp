@@ -2,7 +2,7 @@
 // (cronograma de becas, reinscripciones, preguntas frecuentes, pasantías, búsquedas laborales, convenios
 // de intercambio, cronograma del SIA). Se pide siempre sin cookies y solo por GET (safeFetch); la lista
 // negra del MCP sigue valiendo (por ejemplo, las páginas de pagos). Para encontrar una página se busca en
-// las direcciones del sitemap, que se baja una vez por semana.
+// las direcciones del sitemap (la tool lo guarda un día en la copia local).
 //
 // UADE no siempre publica lo mismo acá y en WebCampus: si no coinciden, vale WebCampus (ver la tool).
 import * as cheerio from 'cheerio';
@@ -82,15 +82,10 @@ export function textoSitio(html: string, pagina: string): Omit<PaginaSitio, 'url
   return { pagina, titulo, texto: limpio(raiz.text()), documentos };
 }
 
-const SITEMAP_MS = 24 * 60 * 60 * 1000;
-
 export class Sitio {
-  private mapa: { at: number; xml: string } | null = null;
-
-  // ~10.000 direcciones: se baja como mucho una vez por día mientras el MCP está abierto.
+  // ~10.000 direcciones. No se guarda acá: la tool lo guarda en la copia local, que uade_refresh descarta.
   async sitemap(): Promise<string> {
-    if (!this.mapa || Date.now() - this.mapa.at > SITEMAP_MS) this.mapa = { at: Date.now(), xml: (await safeFetch(`${SITIO}/sitemap.xml`)).text() };
-    return this.mapa.xml;
+    return (await safeFetch(`${SITIO}/sitemap.xml`)).text();
   }
 
   async buscar(consulta: string): Promise<Resultado[]> {
