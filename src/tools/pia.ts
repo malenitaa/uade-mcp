@@ -8,7 +8,7 @@ import { z } from 'zod';
 import type { Permission } from '../auth/permissions.js';
 import { cache, TTL } from '../cache/cache.js';
 import { Inscripciones } from '../sources/inscripciones/index.js';
-import { abrirInscripciones, paginaInscripciones } from '../auth/login.js';
+import { abrirInscripciones, paginaInscripciones, type UsoPestana } from '../auth/login.js';
 import { ConfirmationError } from '../auth/confirm.js';
 import type { Page } from 'playwright-core';
 import { llevarAFinalizar } from '../sources/pia/navegador.js';
@@ -31,10 +31,11 @@ export function registerPiaTools(
   insc = new Inscripciones(),
   pia = new Pia(),
   abrir: () => Promise<void> = abrirInscripciones,
-  pagina: () => Promise<Page> = paginaInscripciones,
+  pagina: (uso?: UsoPestana) => Promise<Page> = paginaInscripciones,
 ): void {
-  // La ventana de inscripciones es una sola pestaña: si dos tools la manejan a la vez, una navega
-  // debajo de la otra (y lo que la persona confirmó puede no ser lo que hay en pantalla). De a una.
+  // Si dos tools manejan la ventana a la vez, una puede navegar debajo de la otra (y lo que la persona
+  // confirmó puede no ser lo que hay en pantalla). Exámenes y materias tienen cada uno su pestaña, pero
+  // no se sabe si PIA acepta dos recorridos a la vez (#176). De a una.
   let ventanaEnUso = false;
   const conVentana = async <T>(fn: () => Promise<T>): Promise<T> => {
     if (ventanaEnUso) throw new ErrorDeUso('Hay otra operación en curso en la ventana de inscripciones (puede estar esperando tu confirmación). Terminala o cancelala y volvé a pedirlo.');
@@ -215,7 +216,7 @@ export function registerPiaTools(
     {
       title: 'Add a class or an exam to the PIA cart and stop at the final screen',
       description:
-        'Write (needs the pia.carrito permission). In the visible browser window on the student\'s computer, with their session, it walks PIA and, after the student confirms in a dialog that shows exactly what will be added, puts that one item in the cart and continues to the final screen, where it stops and returns what that screen shows. kind "class" (subject + classNumber from webcampus_class_offering / the planner; shift when the window offers more than one): subject window → cart → final screen with cart, fee summary with amounts and due dates, terms. kind "exam" (subject; classNumber only if PIA offers more than one exam class): previos window → cart → "Terminos y Condiciones" screen (text + checkbox, then Continuar leads to "Cálculo de Aranceles" with fee type and payment plan; if PIA skips the terms it returns the fees). It never ticks terms nor presses Continuar or Finalizar: the student does that in the window. Show the pia_prepare_enrollment summary first.',
+        'Write (needs the pia.carrito permission). In the visible browser window on the student\'s computer, with their session, it walks PIA and, after the student confirms in a dialog that shows exactly what will be added, puts that one item in the cart and continues to the final screen, where it stops and returns what that screen shows. kind "class" (subject + classNumber from webcampus_class_offering / the planner; shift when the window offers more than one): subject window → cart → final screen with cart, fee summary with amounts and due dates, terms. kind "exam" (subject; classNumber only if PIA offers more than one exam class): previos window → cart → "Terminos y Condiciones" screen (text + checkbox, then Continuar leads to "Cálculo de Aranceles" with fee type and payment plan; if PIA skips the terms it returns the fees). It never ticks terms nor presses Continuar or Finalizar: the student does that in the window. One item per call, one call at a time. An exam and a class each stay open in their own tab, so for one of each call it twice and tell the student that both tabs are waiting. A second item of the same kind reuses its tab and replaces that final screen: first ask the student to finish or discard the one that is open. Show the pia_prepare_enrollment summary first.',
       inputSchema: {
         kind: z.enum(['class', 'exam']).default('class'),
         subject: z.string().regex(/^[A-Z]?\d+(\.\d+)+$/),
@@ -241,7 +242,7 @@ export function registerPiaTools(
         if (kind === 'exam') {
           const resumen = await resumenPrevio(fuentesPrevio, subject);
           const link = ventana.link;
-          const r = await conVentana(async () => llevarAFinalExamen(await pagina(), link, { codigo: subject, clase: classNumber }, (detalle) => confirmar(`${resumen}\n\n${detalle}`)));
+          const r = await conVentana(async () => llevarAFinalExamen(await pagina('examenes'), link, { codigo: subject, clase: classNumber }, (detalle) => confirmar(`${resumen}\n\n${detalle}`)));
           return r.pantalla === 'terminos'
             ? { ventana: ventana.nombre, pantalla: 'La ventana quedó en "Terminos y Condiciones" de PIA (Paso 3). Nada se envió: la persona lee las condiciones, marca la tilde y aprieta Continuar si está de acuerdo; después viene "Cálculo de Aranceles" con Finalizar (o Cancelar).', avisoDePia: r.avisoPia, examen: r.clase, terminos: r.terminos }
             : { ventana: ventana.nombre, pantalla: `La ventana quedó en "Cálculo de Aranceles" de PIA. ${pantalla}`, avisoDePia: r.avisoPia, examen: r.clase, aranceles: r.aranceles };
@@ -250,7 +251,7 @@ export function registerPiaTools(
         // Valida contra la oferta que la clase existe y arma el mismo resumen que pia_prepare_enrollment.
         const resumen = await resumenClase(fuentesClase, subject, classNumber);
         const link = ventana.link;
-        const { form: _form, ...final } = await conVentana(async () => llevarAFinalizar(await pagina(), link, { codigo: subject, clase: classNumber, turno: shift }, (detalle) => confirmar(`${resumen}\n\n${detalle}`)));
+        const { form: _form, ...final } = await conVentana(async () => llevarAFinalizar(await pagina('materias'), link, { codigo: subject, clase: classNumber, turno: shift }, (detalle) => confirmar(`${resumen}\n\n${detalle}`)));
         return {
           ventana: ventana.nombre,
           pantalla: `La ventana quedó en la pantalla final de PIA (carrito, Resumen Arancelario y términos). ${pantalla}`,
