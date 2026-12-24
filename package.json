@@ -1,6 +1,6 @@
 {
   "name": "uade-mcp",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "MCP no oficial y de solo lectura para alumnos de UADE: WebCampus, inscripciones, apuntes e información oficial. Corre local, sin telemetría.",
   "keywords": [
     "mcp",
@@ -11,9 +11,9 @@
     "universidad"
   ],
   "notasDeVersion": {
-    "version": "0.8.0",
-    "cambios": "Avisa cuando hay una versión nueva (le pregunta a npm, a lo sumo una vez por día y sin mandar datos tuyos; nunca se actualiza solo; se apaga con UADE_MCP_AVISO_VERSION=0). Lee el sitio público de UADE, muestra los packs anuales de PIA con sus materias y vacantes, y lee mejor los PDFs de cronogramas.",
-    "seguridad": false
+    "version": "0.9.0",
+    "cambios": "Corrige fallas de seguridad y de privacidad: conviene actualizar. Suma la simulación de equivalencias para quien piensa cambiar de carrera, entiende carreras online y materias dichas como «Programación 2», y la copia local ya no guarda lecturas fallidas ni ventanas de inscripción vencidas.",
+    "seguridad": true
   },
   "homepage": "https://planuade.ar/mcp",
   "repository": {
