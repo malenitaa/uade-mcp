@@ -7,6 +7,7 @@ import { fragmentos, palabrasDeConsulta } from '../docs/fragmentos.js';
 import { textoOImagenes } from '../docs/legible.js';
 import { ErrorDeUso } from '../../error-de-uso.js';
 import { WEBCAMPUS, type WebCampusClient } from './client.js';
+import { buscarPorNombre } from './nombres.js';
 
 // Códigos como los del historial y la oferta: 3.1.024, 1.2.001.
 export const CODIGO_MATERIA = /^\d{1,2}\.\d{1,2}\.\d{3}$/;
@@ -47,13 +48,10 @@ export async function programa(client: WebCampusClient, codigo: string, modalida
   return { ...base, ...(await textoOImagenes((await leerPdf(r.bytes)).texto, r.bytes)) };
 }
 
-// Materias del plan que coinciden con un nombre (sin tildes ni mayúsculas): la igual, o las que lo contienen.
+// Materias del plan que coinciden con un nombre (ver nombres.ts): la igual, o las que tienen todas sus palabras.
 export function buscarMateria<T extends { codigo: string; nombre: string }>(materias: T[], nombre: string): T[] {
-  const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
-  const q = norm(nombre);
   const unicas = [...new Map(materias.map((m) => [m.codigo, m])).values()];
-  const iguales = unicas.filter((m) => norm(m.nombre) === q);
-  return iguales.length ? iguales : unicas.filter((m) => norm(m.nombre).includes(q));
+  return buscarPorNombre(unicas, (m) => m.nombre, nombre);
 }
 
 // Con una consulta, las secciones enteras del programa que la mencionan (los programas siguen una

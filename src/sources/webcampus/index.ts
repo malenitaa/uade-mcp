@@ -3,6 +3,7 @@ import { WebCampusClient, WEBCAMPUS } from './client.js';
 import { parseCorrelativas, type Correlativas } from './correlativas.js';
 import { parseEvento, parseEventos, parseHome, parseNovedad, type Evento, type EventoAgenda, type Home, type Novedad } from './novedades.js';
 import { parseClasesDeConsulta, type ClasesDeConsulta } from './consultas.js';
+import { buscarPorNombre, coincideNombre } from './nombres.js';
 import { programa as leerPrograma, type Modalidad, type Programa } from './programas.js';
 import { coincide, parseAdjuntoPrevios, parseLinksNovedades, parsePreviosXlsx, type ExamenPrevio } from './previos.js';
 import {
@@ -117,12 +118,18 @@ export class WebCampus {
     const p1 = parseClasesDeConsulta((await this.client.postback(path, { ...p0.form, [ddlCarrera]: carrera.id }, ddlCarrera)).html);
     if (!p1.materias.length) return { ...p1, carrera: carrera.nombre, aviso: 'No hay clases de consulta programadas para tu carrera en este momento.' };
     if (!materia) return { ...p1, carrera: carrera.nombre, aviso: 'Pasá subject (código o parte del nombre) para ver días y horarios.' };
-    const norm = (x: string) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-    const elegida = p1.materias.find((m) => m.id === materia || m.nombre.includes(materia)) ?? p1.materias.find((m) => norm(m.nombre).includes(norm(materia)));
-    if (!elegida) return { ...p1, carrera: carrera.nombre, aviso: `"${materia}" no está entre las materias con clases de consulta.` };
+    // Las opciones vienen como "3.1.024 - MATEMÁTICA DISCRETA": por código, o por nombre con la regla de nombres.ts.
+    const porCodigo = p1.materias.filter((m) => m.id === materia || m.nombre.split(' ')[0] === materia);
+    const sinCodigo = (nombre: string) => nombre.replace(/^\S+ - /, '');
+    const candidatas = porCodigo.length ? porCodigo : buscarPorNombre(p1.materias, (m) => sinCodigo(m.nombre), materia);
+    if (!candidatas.length) return { ...p1, carrera: carrera.nombre, aviso: `"${materia}" no está entre las materias con clases de consulta.` };
+    if (candidatas.length > 1) return { ...p1, carrera: carrera.nombre, aviso: `"${materia}" coincide con varias materias con clases de consulta: ${candidatas.map((m) => m.nombre).join('; ')}. Preguntale al estudiante cuál y pasá el código.` };
+    const elegida = candidatas[0]!;
     const ddlMateria = Object.keys(p1.form).find((k) => k.endsWith('$ddlMateria')) ?? 'ctl00$ContentPlaceHolderMain$ddlMateria';
     const p2 = parseClasesDeConsulta((await this.client.postback(path, { ...p1.form, [ddlCarrera]: carrera.id, [ddlMateria]: elegida.id }, ddlMateria)).html);
-    return { ...p2, carrera: carrera.nombre, materia: elegida.nombre };
+    // Una sola, pero no por el nombre entero: se dice, para que no pase por la que se pidió.
+    const enParte = !porCodigo.length && coincideNombre(sinCodigo(elegida.nombre), materia) === 'parcial';
+    return { ...p2, carrera: carrera.nombre, materia: elegida.nombre, ...(enParte && { aviso: `"${materia}" no es el nombre entero de ninguna materia con clases de consulta: van las de ${elegida.nombre}, la única que coincide en parte.` }) };
   }
 
   // Un archivo publicado en WebCampus (adjunto de una novedad): solo rutas del propio sitio.
