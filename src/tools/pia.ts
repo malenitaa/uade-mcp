@@ -20,7 +20,7 @@ import { elegibilidad } from '../sources/planificador/elegibilidad.js';
 import { resumenClase, resumenPrevio } from '../sources/pia/alta.js';
 import { Pia } from '../sources/pia/index.js';
 import { WebCampus } from '../sources/webcampus/index.js';
-import { READ_ONLY, run } from './common.js';
+import { READ_ONLY, run, toArgentineDates } from './common.js';
 import { avisoDeCopia, leerVentanas } from './ventanas.js';
 import { MATERIA, PLAN } from '../codigos.js';
 
@@ -83,6 +83,9 @@ export function registerPiaTools(
       const [h, c] = await Promise.all([cache.get('historial:', TTL.dia, () => wc.historial()), cache.get('correlativas:', TTL.semana, () => wc.correlativas())]);
       const e = elegibilidad(leido(avisos, 'el historial sale', h).materias, leido(avisos, 'las correlativas salen', c));
       if (e.rendir.some((m) => m.codigo === materia)) return { ok: true };
+      // Regularidad vencida: UADE puede dar prórrogas, así que no se rechaza, pero tampoco se da por bueno.
+      const v = e.rendirVencidas.find((m) => m.codigo === materia);
+      if (v) return { ok: true, aviso: `OJO: ${v.calculado ? 'la regularidad de esta materia habría vencido (WebCampus no publica la fecha: está calculada a 2 años de la regularización)' : 'según WebCampus la regularidad de esta materia venció'}: ${toArgentineDates(v.venceRegularidad)}. No se pudo confirmar que puedas rendirla: consultalo antes de inscribirte (la inscripción a examen se factura y no se puede dar de baja).` };
       const b = e.rendirBloqueadas.find((m) => m.codigo === materia);
       if (b) return { ok: false, motivo: `faltan aprobar ${b.faltan!.join(', ')}` };
       const s = h.value.materias.find((m) => m.codigo === materia)?.situacion;

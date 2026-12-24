@@ -21,13 +21,18 @@ export const CON_IMAGENES = 'imagenes';
 
 
 const ISO = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}:\d{2}))?$/;
+// Mes y año sin día (el vencimiento de la regularidad): aaaa-mm.
+const ISO_MES = /^(\d{4})-(0[1-9]|1[0-2])$/;
 
-// UADE is an Argentine university: every date shown to the user is dd/mm/aaaa (24 h times).
+// UADE is an Argentine university: every date shown to the user is dd/mm/aaaa (24 h times; mm/aaaa
+// when there is no day).
 // Parsers keep ISO internally so dates can be compared; this converts them on the way out.
 export function toArgentineDates<T>(value: T): T {
   if (typeof value === 'string') {
     const m = value.match(ISO);
-    return (m ? `${m[3]}/${m[2]}/${m[1]}${m[4] ? ` ${m[4]}` : ''}` : value) as T;
+    if (m) return `${m[3]}/${m[2]}/${m[1]}${m[4] ? ` ${m[4]}` : ''}` as T;
+    const mes = value.match(ISO_MES);
+    return (mes ? `${mes[2]}/${mes[1]}` : value) as T;
   }
   if (Array.isArray(value)) return value.map(toArgentineDates) as T;
   if (value && typeof value === 'object') {
