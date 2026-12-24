@@ -6,7 +6,7 @@ import { cache, TTL } from '../cache/cache.js';
 import { buscarCarrera, parseAranceles } from '../sources/webcampus/aranceles.js';
 import { WebCampus } from '../sources/webcampus/index.js';
 import { fragmentos } from '../sources/docs/fragmentos.js';
-import { SECCIONES, Secciones, type Seccion } from '../sources/webcampus/secciones.js';
+import { recortarSeccion, SECCIONES, Secciones, type Seccion, type TextoSeccion } from '../sources/webcampus/secciones.js';
 import { UNTRUSTED_NOTE } from '../untrusted.js';
 import { CON_IMAGENES, READ_ONLY, run } from './common.js';
 import { ErrorDeUso } from '../error-de-uso.js';
@@ -53,10 +53,11 @@ export function registerSeccionesTools(server: McpServer, granted: ReadonlySet<P
     },
     ({ section, query }) =>
       run(granted, 'webcampus.leer', async () => {
-        // Clave nueva en 0.6.4: la copia local de antes guardaba solo el link de los PDFs sin texto legible.
-        const { value: d, actualizado } = await cache.get(`seccion:v2:${section}`, TTL.semana, () => sec.consultar(section));
+        // Clave nueva (v3): la copia local de antes guardaba el texto ya recortado a 8.000 caracteres y
+        // query buscaba sobre ese recorte. Ahora se guarda entero y se recorta recién al mostrar.
+        const { value: d, actualizado } = await cache.get(`seccion:v3:${section}`, TTL.semana, () => sec.consultar(section, undefined, true));
         if (!query) {
-          const { imagenes, ...resto } = d as typeof d & { imagenes?: unknown };
+          const { imagenes, ...resto } = recortarSeccion(d as TextoSeccion);
           return { actualizado, aviso: UNTRUSTED_NOTE, ...resto, [CON_IMAGENES]: imagenes };
         }
         const texto = 'texto' in d ? d.texto : '';
