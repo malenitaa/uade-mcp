@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { Permission } from '../auth/permissions.js';
 import { Inscripciones, INSCRIPCIONES } from '../sources/inscripciones/index.js';
 import { MAX_BYTES_IMAGEN } from '../sources/docs/leer.js';
-import { elegibilidad } from '../sources/planificador/elegibilidad.js';
+import { elegibilidad, notaRegularidadVencida } from '../sources/planificador/elegibilidad.js';
 import { MAX_MATERIAS, planificar, sedesPorMateria, variadas } from '../sources/planificador/index.js';
 import { semanaHtml, semanaIcs } from '../sources/planificador/semana.js';
 import { buildSemanaLink } from '../sources/planificador/link.js';
@@ -260,6 +260,7 @@ export function registerElegibilidadTools(server: McpServer, granted: ReadonlySe
           plan: c.value.plan,
           progreso: `${e.aprobadas} de ${e.totalPlan} materias del plan aprobadas`,
           podesRendir: e.rendir,
+          rendirConRegularidadVencida: e.rendirVencidas.map(({ calculado, ...m }) => ({ ...m, nota: notaRegularidadVencida({ calculado }) })),
           rendirBloqueadas: e.rendirBloqueadas,
           podesCursar: marcar(e.cursar),
           cursarConCorrelativasRegularizadas: marcar(e.cursarConRegularizadas),
@@ -330,7 +331,8 @@ export function registerPlanCuatrimestreTools(
             siAprobasLoQueEstasCursando: e.cursarSiTerminasLoActual.map((m) => ({ codigo: m.codigo, nombre: m.nombre, seDicta: ofrecidas.has(m.codigo), depende: m.faltan })),
             cursando: e.cursando,
             todaviaNo: e.cursarBloqueadas.map((m) => ({ codigo: m.codigo, nombre: m.nombre, faltan: m.faltan })),
-            finalesQuePodesRendir: e.rendir.map((m) => `${m.codigo} ${m.nombre}`),
+            finalesQuePodesRendir: e.rendir.map((m) => ({ codigo: m.codigo, nombre: m.nombre, venceRegularidad: m.venceRegularidad })),
+            finalesConRegularidadVencida: e.rendirVencidas.map((m) => ({ codigo: m.codigo, nombre: m.nombre, venceRegularidad: m.venceRegularidad, nota: notaRegularidadVencida(m) })),
             siguiente: 'Elegí hasta 6 entre "podesCursarYSeDictan" y "siAprobasLoQueEstasCursando" (las que se dictan) y volvé a llamar con subjects (y view=true para ver la semana).',
           };
         }

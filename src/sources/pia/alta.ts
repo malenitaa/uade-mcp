@@ -15,7 +15,8 @@ export interface FuentesPrevio {
   ventanas(): Promise<VentanaInscripcion[]>;
   examenes(materia: string): Promise<ExamenPrevio[]>;
   // Si se puede rendir según historial + correlativas (uade_eligible_subjects).
-  puedeRendir(materia: string): Promise<{ ok: boolean; motivo?: string }>;
+  // `aviso`: se arma el resumen igual, pero hay algo que no se pudo confirmar (regularidad vencida).
+  puedeRendir(materia: string): Promise<{ ok: boolean; motivo?: string; aviso?: string }>;
 }
 
 const ddmmaaaa = (iso: string | null): string => {
@@ -57,6 +58,7 @@ export async function resumenPrevio(fuentes: FuentesPrevio, materia: string): Pr
   return [
     'INSCRIPCIÓN A EXAMEN PREVIO: todavía no se hizo nada.',
     `Materia: ${examenes[0]!.materia} (${materia})`,
+    ...(puede.aviso ? [puede.aviso] : []),
     `Fechas en el cronograma: ${lineas.join('; ')}`,
     `Ventana: ${ventana.nombre}, del ${ddmmaaaa(ventana.desde)} al ${ddmmaaaa(ventana.hasta)}. Cada examen puede cerrar antes: PIA muestra el límite.`,
     'Consecuencias: al Finalizar se factura el derecho a examen (PIA muestra el monto y el vencimiento en la última pantalla) y la inscripción a examen no se puede dar de baja.',
