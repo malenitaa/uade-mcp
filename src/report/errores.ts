@@ -34,10 +34,19 @@ export interface Reporte {
 // Errores esperables que no son bugs del MCP ni cambios de UADE: no se reportan.
 const ESPERADOS = [SessionExpiredError, PermissionError, PolicyError, ConfirmationError];
 
+// De toda URL que aparezca en un mensaje de error se quita lo que va después de ? o #: ahí viajan
+// firmas y tokens (el link firmado de PIA, por ejemplo, cuando Playwright nombra la página que no
+// abrió). También de los links relativos a una página .aspx: Playwright cita el elemento que no pudo
+// clickear con sus atributos, y en PIA el href y el action llevan la firma sin el host.
+export function sinQuery(s: string): string {
+  return s.replace(/(https?:\/\/[^\s"'<>?#]+|[^\s"'<>?#=]{1,200}\.aspx)[?#][^\s"'<>]*/gi, '$1');
+}
+
 // Tapa lo que podría identificar a alguien: mails, números largos (legajo, ids), rutas con usuario,
-// y lo que va entre comillas (nombres de archivos, materias o carreras citados en un mensaje).
+// lo que va entre comillas (nombres de archivos, materias o carreras citados en un mensaje) y la
+// query de las URLs.
 export function tapar(s: string): string {
-  return s
+  return sinQuery(s)
     .replace(/"[^"]*"|“[^”]*”/g, '"…"')
     .replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, '<mail>')
     .replace(/\d{5,}/g, '<n>')
