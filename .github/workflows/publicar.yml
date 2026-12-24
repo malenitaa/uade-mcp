@@ -15,14 +15,20 @@ jobs:
     runs-on: ubuntu-latest
     environment: npm
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
+          fetch-depth: 0 # el paso de abajo compara con origin/main: hace falta el historial
+      # Un tag se puede crear sobre cualquier commit. Solo se publica lo que entró a main por PR, con
+      # el CI en verde y firmado; va antes de instalar nada.
+      - name: El commit del tag tiene que estar en main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "el commit de ${GITHUB_REF_NAME} no está en main"; exit 1; }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           registry-url: https://registry.npmjs.org
-      - run: npm install -g npm@12
+      # Versión exacta: Dependabot no mira esta línea, se sube a mano (docs/CI.md, "Publicación").
+      - run: npm install -g npm@12.2.3
       # SheetJS (lector de .xls viejos) solo publica sus versiones seguras en su propio CDN, no en npm;
       # npm 12 bloquea esos tarballs por defecto. Está fijado por URL exacta e integridad en el lockfile.
       - run: npm ci --ignore-scripts
