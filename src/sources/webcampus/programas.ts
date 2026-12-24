@@ -3,7 +3,7 @@
 // /Programas/<código>_<MATERIA> (PRESENCIAL)_<dd-mm-aaaa>.pdf. Sin `VieneDe=P` devuelve una página
 // vacía; si no hay programa para ese código, redirige a /Archivo404.aspx. Igual para todos los alumnos.
 import { leerPdf } from '../calendario/index.js';
-import { fragmentos } from '../docs/fragmentos.js';
+import { fragmentos, palabrasDeConsulta } from '../docs/fragmentos.js';
 import { textoOImagenes } from '../docs/legible.js';
 import { ErrorDeUso } from '../../error-de-uso.js';
 import { WEBCAMPUS, type WebCampusClient } from './client.js';
@@ -64,6 +64,6 @@ export function partesDelPrograma(texto: string, consulta: string): string[] {
   const secciones = texto.split(/\s(?=(?:I|II|III|IV|V|VI|VII|VIII|IX|X|XI|XII)\. [A-ZÁÉÍÓÚ])/);
   if (secciones.length < 4) return fragmentos(texto, consulta);
   const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-  const palabras = norm(consulta).split(/\s+/).filter((w) => w.length >= 3);
+  const palabras = palabrasDeConsulta(consulta);
   return secciones.filter((s) => palabras.some((w) => norm(s).includes(w))).map((s) => s.trim());
 }
