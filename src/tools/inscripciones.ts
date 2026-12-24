@@ -19,6 +19,7 @@ import { aBase64 } from '../sources/docs/pdf-imagenes.js';
 import { fragmentos } from '../sources/docs/fragmentos.js';
 import { UNTRUSTED_NOTE } from '../untrusted.js';
 import { CON_IMAGENES, READ_ONLY, run, type Imagen } from './common.js';
+import { leerVentanas } from './ventanas.js';
 
 // Imágenes de los avisos de la pestaña Importante: mismo sitio, con tope de cantidad y de bytes como
 // los banners del home. Una que no se puede bajar o pesa de más queda como nota, no se pierde en silencio.
@@ -62,9 +63,9 @@ export function registerInscripcionesTools(
       annotations: READ_ONLY,
     },
     () => read(async () => {
-      const r = await cache.get('ventanas', TTL.corto, () => insc.ventanas());
+      const r = await leerVentanas(insc);
       // El link a PIA lleva la sesión: se usa por dentro (pia_class_search), no sale al modelo.
-      return { actualizado: r.actualizado, ventanas: r.value.map(({ link: _link, ...v }) => v) };
+      return { actualizado: r.actualizado, aviso: r.aviso, ventanas: r.ventanas.map(({ link: _link, ...v }) => v) };
     }),
   );
 
@@ -98,9 +99,11 @@ export function registerInscripcionesTools(
           turno = turnoDeCursada(c.value.aulas.filter((a) => /cursada regular/i.test(a.seccion)).map((a) => a.horario));
         } catch { /* sin cursada no hay turno que inferir */ }
         let ventanas: unknown = undefined;
+        let avisoDeVentanas: string | undefined;
         try {
-          const v = await cache.get('ventanas', TTL.corto, () => insc.ventanas());
-          ventanas = v.value.map(({ link: _l, ...x }) => x);
+          const v = await leerVentanas(insc);
+          ventanas = v.ventanas.map(({ link: _l, ...x }) => x);
+          avisoDeVentanas = v.aviso;
         } catch { /* opcional */ }
         const salida: Record<string, unknown> = {
           actualizado: img.actualizado,
@@ -110,6 +113,7 @@ export function registerInscripcionesTools(
           turnoActualInferido: turno ? `${turno} (por los horarios de las materias que cursa ahora; si va a cambiar de turno, usá el nuevo)` : null,
           comoLeerLaImagen: 'Columnas: modalidad/turno. A la derecha, la escala "Cantidad de materias aprobadas" (0, 10, 20, +de 30): cada celda abarca las cantidades que quedan a su altura. La fecha de la persona es la celda de su columna cuya franja incluye su total de aprobadas. Las filas de abajo (Ausente/Recursa/A Final y Optativas) tienen su propia fecha por columna. Si la imagen no se ve o es de un cuatrimestre pasado (mirá el mes), decilo y pasá el link.',
           ventanasDeInscripcion: ventanas,
+          avisoDeVentanas,
           aviso: UNTRUSTED_NOTE,
           [CON_IMAGENES]: [{ mimeType: img.value.mimeType, base64: img.value.base64 }],
         };
