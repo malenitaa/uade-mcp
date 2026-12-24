@@ -176,6 +176,15 @@ recién ahí hace `npm stage publish`: la versión queda **en espera** hasta que
 paquete la aprueba en npmjs.com con su segundo factor. No hay token de npm guardado: GitHub se
 identifica ante npm con OIDC ("trusted publishing").
 
+Antes de instalar nada comprueba que el commit del tag esté en `main`: un tag se puede crear sobre
+cualquier commit, y solo se publica lo que entró por PR.
+
+- **Nada de lo que arma el paquete cambia sin un commit:** las acciones de los tres workflows van
+  fijadas por SHA, con la versión en un comentario (un tag como `v7` se puede mover), y npm se
+  instala con versión exacta. `test/workflows.test.ts` lo exige.
+- **Cómo se actualizan:** los SHA los sube Dependabot cada semana, con su PR. La versión de npm no
+  la mira nadie: se cambia a mano en `publicar.yml`, por una que tenga `npm stage publish`, y se
+  prueba con la release siguiente.
 - **Probar en local lo que se puede:** `npm pack --dry-run` muestra qué archivos irían en el
   paquete. Publicar desde tu compu no se puede, a propósito.
 - **Cómo se lee una falla:** cada comprobación es un paso con nombre; el que queda rojo dice cuál.

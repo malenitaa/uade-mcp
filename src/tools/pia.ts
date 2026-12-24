@@ -3,11 +3,12 @@
 // pia_add_to_cart (escritura: permiso propio, confirmación de la persona por elicitation, y se detiene
 // en la pantalla final: Finalizar lo aprieta la persona).
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { ErrorCode } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { Permission } from '../auth/permissions.js';
 import { cache, TTL } from '../cache/cache.js';
 import { Inscripciones } from '../sources/inscripciones/index.js';
-import { abrirInscripciones, paginaInscripciones } from '../auth/login.js';
+import { abrirInscripciones, paginaInscripciones, type UsoPestana } from '../auth/login.js';
 import { ConfirmationError } from '../auth/confirm.js';
 import type { Page } from 'playwright-core';
 import { llevarAFinalizar } from '../sources/pia/navegador.js';
@@ -21,6 +22,8 @@ import { Pia } from '../sources/pia/index.js';
 import { WebCampus } from '../sources/webcampus/index.js';
 import { READ_ONLY, run } from './common.js';
 
+const CONFIRMAR_MS = 5 * 60_000;
+
 export function registerPiaTools(
   server: McpServer,
   granted: ReadonlySet<Permission>,
@@ -28,8 +31,21 @@ export function registerPiaTools(
   insc = new Inscripciones(),
   pia = new Pia(),
   abrir: () => Promise<void> = abrirInscripciones,
-  pagina: () => Promise<Page> = paginaInscripciones,
+  pagina: (uso?: UsoPestana) => Promise<Page> = paginaInscripciones,
 ): void {
+  // Si dos tools manejan la ventana a la vez, una puede navegar debajo de la otra (y lo que la persona
+  // confirmó puede no ser lo que hay en pantalla). Exámenes y materias tienen cada uno su pestaña, pero
+  // no se sabe si PIA acepta dos recorridos a la vez (#176). De a una.
+  let ventanaEnUso = false;
+  const conVentana = async <T>(fn: () => Promise<T>): Promise<T> => {
+    if (ventanaEnUso) throw new ErrorDeUso('Hay otra operación en curso en la ventana de inscripciones (puede estar esperando tu confirmación). Terminala o cancelala y volvé a pedirlo.');
+    ventanaEnUso = true;
+    try {
+      return await fn();
+    } finally {
+      ventanaEnUso = false;
+    }
+  };
   const ventanas = async () => (await cache.get('ventanas', TTL.corto, () => insc.ventanas())).value;
   const fuentesClase = {
     ventanas,
@@ -115,7 +131,7 @@ export function registerPiaTools(
     },
     () =>
       run(granted, 'pia.leer', async () => {
-        await abrir();
+        await conVentana(abrir);
         return 'Se abrió la ventana de Inscripciones con tu sesión. Elegí la ventana (materias o exámenes previos) → ¡INSCRIBITE!, buscá la materia, agregá la clase o el examen al carrito, confirmá, aceptá términos y condiciones y revisá la última pantalla (arancel y vencimiento) antes de apretar Finalizar.';
       }),
   );
@@ -136,7 +152,7 @@ export function registerPiaTools(
       run(granted, 'pia.leer', async () => {
         const ventana = (await ventanas()).find((v) => v.tipo === 'pack' && v.abierta && v.link);
         if (!ventana?.link) throw new ErrorDeUso('No hay una ventana de inscripción a packs abierta ahora (mirá uade_enrollment_windows).');
-        const r = await buscarPacks(await pagina(), ventana.link, { turno: shift, anio: year });
+        const r = await conVentana(async () => buscarPacks(await pagina(), ventana.link!, { turno: shift, anio: year }));
         return { ventana: ventana.nombre, ...r, nota: 'Nada se agregó al carrito. La ventana de PIA queda abierta.' };
       }),
   );
@@ -157,7 +173,7 @@ export function registerPiaTools(
     },
     ({ destination, destinationPlan, originPlan, detail }) =>
       run(granted, 'pia.leer', async () => {
-        const r = await simularEquivalencias(await pagina(), { destino: destination, planDestino: destinationPlan, planOrigen: originPlan });
+        const r = await conVentana(async () => simularEquivalencias(await pagina(), { destino: destination, planDestino: destinationPlan, planOrigen: originPlan }));
         const todas = r.anios.flatMap((a) => a.materias.map((m) => ({ ...m, anio: a.anio })));
         const de = (e: string) => todas.filter((m) => m.estado === e);
         const nota = 'Es una simulación con las equivalencias vigentes hoy, no una resolución; no inicia ningún trámite. La ventana queda abierta.';
@@ -177,7 +193,10 @@ export function registerPiaTools(
 
   // La confirmación la da la persona en un diálogo del cliente (elicitation): el modelo no puede
   // contestarlo. Sin esa capacidad del cliente, la tool no abre nada.
-  const confirmar = async (resumen: string): Promise<boolean> => {
+  // Hay condiciones y aranceles para leer: el tope por defecto del SDK (60 s) no alcanza.
+  // Con la señal de la llamada: si el cliente la corta (su tope suele ser menor), el diálogo se
+  // cancela y un "sí" que llegue después no agrega nada.
+  const confirmarCon = (signal: AbortSignal) => async (resumen: string): Promise<boolean> => {
     const r = await server.server.elicitInput({
       message: `${resumen}\n\n¿Confirmás?`,
       requestedSchema: {
@@ -185,6 +204,9 @@ export function registerPiaTools(
         properties: { confirmo: { type: 'boolean', title: 'Sí, agregá esta clase al carrito y llevame a la pantalla final', default: false } },
         required: ['confirmo'],
       },
+    }, { timeout: CONFIRMAR_MS, signal }).catch((err: unknown) => {
+      if ((err as { code?: number }).code === ErrorCode.RequestTimeout) throw new ConfirmationError(`No llegó tu confirmación en ${CONFIRMAR_MS / 60_000} minutos. No se agregó nada al carrito: si todavía querés, volvé a pedirlo.`);
+      throw err;
     });
     return r.action === 'accept' && r.content?.confirmo === true;
   };
@@ -194,7 +216,7 @@ export function registerPiaTools(
     {
       title: 'Add a class or an exam to the PIA cart and stop at the final screen',
       description:
-        'Write (needs the pia.carrito permission). In the visible browser window on the student\'s computer, with their session, it walks PIA and, after the student confirms in a dialog that shows exactly what will be added, puts that one item in the cart and continues to the final screen, where it stops and returns what that screen shows. kind "class" (subject + classNumber from webcampus_class_offering / the planner; shift when the window offers more than one): subject window → cart → final screen with cart, fee summary with amounts and due dates, terms. kind "exam" (subject; classNumber only if PIA offers more than one exam class): previos window → cart → "Terminos y Condiciones" screen (text + checkbox, then Continuar leads to "Cálculo de Aranceles" with fee type and payment plan; if PIA skips the terms it returns the fees). It never ticks terms nor presses Continuar or Finalizar: the student does that in the window. Show the pia_prepare_enrollment summary first.',
+        'Write (needs the pia.carrito permission). In the visible browser window on the student\'s computer, with their session, it walks PIA and, after the student confirms in a dialog that shows exactly what will be added, puts that one item in the cart and continues to the final screen, where it stops and returns what that screen shows. kind "class" (subject + classNumber from webcampus_class_offering / the planner; shift when the window offers more than one): subject window → cart → final screen with cart, fee summary with amounts and due dates, terms. kind "exam" (subject; classNumber only if PIA offers more than one exam class): previos window → cart → "Terminos y Condiciones" screen (text + checkbox, then Continuar leads to "Cálculo de Aranceles" with fee type and payment plan; if PIA skips the terms it returns the fees). It never ticks terms nor presses Continuar or Finalizar: the student does that in the window. One item per call, one call at a time. An exam and a class each stay open in their own tab, so for one of each call it twice and tell the student that both tabs are waiting. A second item of the same kind reuses its tab and replaces that final screen: first ask the student to finish or discard the one that is open. Show the pia_prepare_enrollment summary first.',
       inputSchema: {
         kind: z.enum(['class', 'exam']).default('class'),
         subject: z.string().regex(/^[A-Z]?\d+(\.\d+)+$/),
@@ -204,8 +226,9 @@ export function registerPiaTools(
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
-    ({ kind, subject, classNumber, window, shift }) =>
+    ({ kind, subject, classNumber, window, shift }, extra) =>
       run(granted, 'pia.carrito', async () => {
+        const confirmar = confirmarCon(extra.signal);
         if (!server.server.getClientCapabilities()?.elicitation) {
           throw new ConfirmationError('Tu cliente MCP no soporta confirmaciones (elicitation), así que no se puede agregar nada al carrito. Usá uade_open_enrollment_site y hacelo en la ventana.');
         }
@@ -218,8 +241,8 @@ export function registerPiaTools(
         const pantalla = 'Nada se envió: la persona revisa la pantalla final en la ventana y aprieta Finalizar si está de acuerdo (o Cancelar / Volver, o borra del carrito).';
         if (kind === 'exam') {
           const resumen = await resumenPrevio(fuentesPrevio, subject);
-          const page = await pagina();
-          const r = await llevarAFinalExamen(page, ventana.link, { codigo: subject, clase: classNumber }, (detalle) => confirmar(`${resumen}\n\n${detalle}`));
+          const link = ventana.link;
+          const r = await conVentana(async () => llevarAFinalExamen(await pagina('examenes'), link, { codigo: subject, clase: classNumber }, (detalle) => confirmar(`${resumen}\n\n${detalle}`)));
           return r.pantalla === 'terminos'
             ? { ventana: ventana.nombre, pantalla: 'La ventana quedó en "Terminos y Condiciones" de PIA (Paso 3). Nada se envió: la persona lee las condiciones, marca la tilde y aprieta Continuar si está de acuerdo; después viene "Cálculo de Aranceles" con Finalizar (o Cancelar).', avisoDePia: r.avisoPia, examen: r.clase, terminos: r.terminos }
             : { ventana: ventana.nombre, pantalla: `La ventana quedó en "Cálculo de Aranceles" de PIA. ${pantalla}`, avisoDePia: r.avisoPia, examen: r.clase, aranceles: r.aranceles };
@@ -227,8 +250,8 @@ export function registerPiaTools(
         if (!classNumber) throw new Error('Para una materia hace falta el número de clase (classNumber).');
         // Valida contra la oferta que la clase existe y arma el mismo resumen que pia_prepare_enrollment.
         const resumen = await resumenClase(fuentesClase, subject, classNumber);
-        const page = await pagina();
-        const { form: _form, ...final } = await llevarAFinalizar(page, ventana.link, { codigo: subject, clase: classNumber, turno: shift }, (detalle) => confirmar(`${resumen}\n\n${detalle}`));
+        const link = ventana.link;
+        const { form: _form, ...final } = await conVentana(async () => llevarAFinalizar(await pagina('materias'), link, { codigo: subject, clase: classNumber, turno: shift }, (detalle) => confirmar(`${resumen}\n\n${detalle}`)));
         return {
           ventana: ventana.nombre,
           pantalla: `La ventana quedó en la pantalla final de PIA (carrito, Resumen Arancelario y términos). ${pantalla}`,

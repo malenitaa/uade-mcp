@@ -150,17 +150,25 @@ export class Secciones {
     return { fuente: d.fuente, texto: d.texto };
   }
 
-  async consultar(seccion: Seccion, consulta?: string): Promise<TextoSeccion | (Omit<TextoSeccion, 'texto'> & { fragmentos: string[] })> {
+  // `entera`: el texto sin recortar, para guardarlo en la copia local y recortarlo recién al mostrar
+  // (recortarSeccion); si se guarda el recorte, buscar con query no llega a lo que quedó afuera.
+  async consultar(seccion: Seccion, consulta?: string, entera = false): Promise<TextoSeccion | (Omit<TextoSeccion, 'texto'> & { fragmentos: string[] })> {
     const d = await this.leer(seccion);
+    if (entera) return d;
     if (consulta) {
       const f = fragmentos(d.texto, consulta);
       return { seccion, fuente: d.fuente, fragmentos: f.length ? f : [`No aparece "${consulta}" en esta sección.`] };
     }
-    if (!d.texto) return { ...d, texto: '(la sección no tiene texto: puede ser un PDF escaneado o una página que se completa con filtros)' };
-    if (d.texto.length <= MAX_TEXTO) return d;
-    // Con imágenes también se recorta (una guía con imagen no tiene que traer de arrastre 160 KB de
-    // texto), pero las líneas que explican qué imagen es de qué guía quedan.
-    const deImagenes = d.imagenes ? (d.texto.slice(MAX_TEXTO).match(/\[Guía: [^\]]+\] \(PDF[^)]*\)/g) ?? []) : [];
-    return { ...d, texto: [d.texto.slice(0, MAX_TEXTO) + ' … (recortado: pasá query para buscar una parte)', ...deImagenes].join('\n\n'), recortado: true };
+    return recortarSeccion(d);
   }
+}
+
+// Lo que se muestra de una sección cuando no se busca nada: como mucho MAX_TEXTO caracteres.
+export function recortarSeccion(d: Omit<TextoSeccion, 'recortado'>): TextoSeccion {
+  if (!d.texto) return { ...d, texto: '(la sección no tiene texto: puede ser un PDF escaneado o una página que se completa con filtros)' };
+  if (d.texto.length <= MAX_TEXTO) return d;
+  // Con imágenes también se recorta (una guía con imagen no tiene que traer de arrastre 160 KB de
+  // texto), pero las líneas que explican qué imagen es de qué guía quedan.
+  const deImagenes = d.imagenes ? (d.texto.slice(MAX_TEXTO).match(/\[Guía: [^\]]+\] \(PDF[^)]*\)/g) ?? []) : [];
+  return { ...d, texto: [d.texto.slice(0, MAX_TEXTO) + ' … (recortado: pasá query para buscar una parte)', ...deImagenes].join('\n\n'), recortado: true };
 }

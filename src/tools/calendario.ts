@@ -9,6 +9,11 @@ import { SIN_CONTENIDO } from '../sources/docs/legible.js';
 import { UNTRUSTED_NOTE } from '../untrusted.js';
 import { CON_IMAGENES, READ_ONLY, run } from './common.js';
 
+// Lo que se muestra de cada PDF cuando no se busca nada. Las listas de materias de verano y las
+// condiciones MRI entran enteras (medido 03/11/2026: 49 KB entre los 14 PDFs de inscripciones). El
+// texto se guarda entero: con query se busca también en lo que este tope deja afuera.
+const MAX_TEXTO = 20_000;
+
 export function registerCalendarioTools(server: McpServer, granted: ReadonlySet<Permission>, cal = new Calendario()): void {
   server.registerTool(
     'uade_academic_calendar',
@@ -24,9 +29,9 @@ export function registerCalendarioTools(server: McpServer, granted: ReadonlySet<
     },
     ({ topic, filter, query }) =>
       run(granted, 'webcampus.leer', async () => {
-        const { value: docs, actualizado } = await // Clave nueva en 0.6.0: la copia local de antes guardaba el texto ilegible por una semana.
+        const { value: docs, actualizado } = await // Clave nueva (v3): la copia local de antes guardaba cada PDF recortado a 20.000 caracteres.
         // Si algún PDF falló, la respuesta se guarda poco tiempo: la próxima consulta lo vuelve a intentar.
-        cache.get(`calendario:v2:${topic}`, TTL.semana, () => cal.documentos(topic), (ds) => (ds.some(fallo) ? 10 * 60 * 1000 : TTL.semana));
+        cache.get(`calendario:v3:${topic}`, TTL.semana, () => cal.documentos(topic), (ds) => (ds.some(fallo) ? 10 * 60 * 1000 : TTL.semana));
         const f = filter?.toLowerCase().replace(/\s+/g, '');
         const elegidos = f ? docs.filter((d) => (d.nombre + d.url).toLowerCase().replace(/\s+|%20/g, '').includes(f)) : docs;
         // Las imágenes de los PDFs ilegibles van como contenido de imagen del MCP, en el orden de los documentos.
@@ -35,7 +40,8 @@ export function registerCalendarioTools(server: McpServer, granted: ReadonlySet<
         // van como imagen no se filtran (el texto está en la imagen), los que no se pudieron leer van con su
         // aviso (si no, parecería que no dicen nada de lo buscado) y los que no tienen ninguna, solo nombre y link.
         const documentos = elegidos.map(({ imagenes, texto, ...d }) => {
-          if (!query || imagenes?.length || fallo({ ...d, texto }) || texto.startsWith(SIN_CONTENIDO)) return { ...d, texto };
+          if (!query) return { ...d, texto: texto.length > MAX_TEXTO ? `${texto.slice(0, MAX_TEXTO)} … (recortado: pasá query para buscar una parte)` : texto };
+          if (imagenes?.length || fallo({ ...d, texto }) || texto.startsWith(SIN_CONTENIDO)) return { ...d, texto };
           const f = fragmentos(texto, query);
           return f.length ? { ...d, fragmentos: f } : d;
         });

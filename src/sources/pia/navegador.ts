@@ -23,7 +23,7 @@ export type Confirmar = (resumen: string) => Promise<boolean>;
 
 const PASO_MS = 30_000;
 const campo = (name: string) => `input[name="${name}"]`;
-const exacto = (texto: string) => new RegExp(`^\\s*${texto.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`);
+export const exacto = (texto: string) => new RegExp(`^\\s*${texto.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`);
 const norm = (s: string): string => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().trim();
 const limpio = (s: string): string => s.replace(/\s+/g, ' ').trim();
 
