@@ -2,7 +2,7 @@
 import { requirePermission, type Permission } from '../auth/permissions.js';
 import { PageChangedError } from '../sources/webcampus/parse.js';
 import { avisoDeVersion } from '../aviso-version.js';
-import { reportarError } from '../report/errores.js';
+import { reportarError, sinQuery } from '../report/errores.js';
 import { untrusted } from '../untrusted.js';
 
 // Only readOnlyHint: the other annotations would repeat defaults and cost tokens on every message.
@@ -97,7 +97,7 @@ async function responder(
     // Si la persona activó los reportes, se avisa al proyecto (sin datos); nunca frena la respuesta.
     void reportarError(err, granted);
     // Error messages are already in Spanish: they are meant to be relayed to the student as is.
-    return { content: [{ type: 'text', text: (err as Error).message }], isError: true };
+    return { content: [{ type: 'text', text: sinQuery((err as Error).message) }], isError: true };
   }
 }
 
