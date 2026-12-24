@@ -79,17 +79,24 @@ export function iniciarSesion(op: Opciones): Promise<Resultado> {
 // está abierta, el perfil está en uso: la renovación usa esa misma ventana con una pestaña aparte.
 let ventana: BrowserContext | null = null;
 
+// Una pestaña por uso. En la de exámenes y en la de materias queda la pantalla final esperando que la
+// persona apriete Finalizar: ningún otro pedido tiene que navegarle encima. Dos pedidos del mismo sitio
+// sí comparten pestaña: con dos pantallas finales del mismo carrito, la vieja mostraría de menos.
+export type UsoPestana = 'general' | 'examenes' | 'materias';
+const pestanas = new Map<UsoPestana, Page>();
+
 // Abre inscripciones.uade.edu.ar en una ventana visible, con la sesión ya iniciada, y la deja
 // abierta para que la persona siga. No navega más allá de la lista de ventanas de inscripción.
 export async function abrirInscripciones(): Promise<void> {
   await paginaInscripciones();
 }
 
-// La misma ventana, devolviendo la pestaña: la usa pia_add_to_cart para recorrer PIA hasta la
+// La misma ventana, devolviendo la pestaña de ese uso: la usa pia_add_to_cart para recorrer PIA hasta la
 // pantalla final (src/sources/pia/navegador.ts). Sin un listener, Playwright descarta solo los
 // diálogos (confirm/alert) de la página; con uno que no hace nada, el navegador los muestra y los
 // contesta la persona, como en cualquier ventana suya.
-export async function paginaInscripciones(): Promise<Page> {
+export async function paginaInscripciones(uso: UsoPestana = 'general'): Promise<Page> {
+  let page = pestanas.get(uso);
   if (!ventana) {
     ventana = await chromium.launchPersistentContext(browserProfileDir(), {
       executablePath: findBrowser(),
@@ -98,11 +105,16 @@ export async function paginaInscripciones(): Promise<Page> {
       ignoreDefaultArgs: SIN_LLAVERO_FALSO,
       args: [...ARGS_NAVEGADOR, '--start-maximized'],
     });
-    ventana.on('close', () => { ventana = null; });
+    ventana.on('close', () => { ventana = null; pestanas.clear(); });
     ventana.on('page', (p) => p.on('dialog', () => {}));
     for (const p of ventana.pages()) p.on('dialog', () => {});
+    // El navegador reabre las pestañas de la vez anterior, y puede haber pantallas finales viejas: queda una sola.
+    const [primera, ...viejas] = ventana.pages();
+    await Promise.all(viejas.map((p) => p.close().catch(() => {})));
+    page = primera;
   }
-  const page = ventana.pages()[0] ?? (await ventana.newPage());
+  if (!page || page.isClosed()) page = await ventana.newPage();
+  pestanas.set(uso, page);
   await page.goto(`${INSCRIPCIONES}/`);
   if (/^\/account\/login/i.test(new URL(page.url()).pathname)) {
     await page.getByRole('button', { name: /iniciar sesi/i }).or(page.getByRole('link', { name: /iniciar sesi/i })).first().click({ timeout: 10_000 }).catch(() => {});

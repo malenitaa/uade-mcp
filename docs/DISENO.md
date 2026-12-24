@@ -17,8 +17,8 @@ solo la estructura relevada el 2026-10-18.
    lo mismo que cuando `npx` baja el paquete). Sirve para avisarte que hay una versión nueva y qué
    cambia; el MCP nunca se actualiza solo. Se apaga con `UADE_MCP_AVISO_VERSION=0`.
    Detalle en [ACTUALIZAR.md](ACTUALIZAR.md).
-3. **Solo lectura por defecto.** Las herramientas que escriben vienen apagadas y se activan con un flag
-   explícito en la config (`"allowWrites": ["teams.entregar"]`, por ejemplo), nunca desde el chat.
+3. **Solo lectura por defecto.** Las herramientas que escriben vienen apagadas y se activan con un permiso
+   explícito en la config (`uade-mcp permitir pia.carrito`, por ejemplo; sección 3), nunca desde el chat.
 4. **El agente no puede autoconfirmarse.** Toda escritura pide confirmación **al humano, fuera del modelo**
    (ver sección 3). Un "sí, hacelo" en el chat no alcanza.
 5. **Hay cosas que nunca hace**, ni aunque se las pidas (lista negra, sección 5).
@@ -35,10 +35,12 @@ incluido WebCampus: el botón "Entrar" de `Login.aspx` redirige al tenant de UAD
 
 **Consecuencia: el MCP nunca maneja tu contraseña.**
 
-- `uade-mcp login` abre un navegador visible (Chrome, Edge, Brave o Chromium) con un **perfil temporal**.
-  Vos iniciás sesión en la página de Microsoft, con MFA. Cuando aparece tu WebCampus, el MCP guarda
-  solo las cookies de sesión de `www.webcampus.uade.edu.ar` (sin las de analytics) en el llavero y
-  cierra el navegador. No queda ni tu sesión de Microsoft ni el historial.
+- `uade-mcp login` (o la tool `uade_login`) abre un navegador visible (Chrome, Edge, Brave o Chromium) con
+  un **perfil propio del MCP** (`~/.uade-mcp/browser-profile`). Vos iniciás sesión en la página de
+  Microsoft, con MFA. Cuando aparece tu WebCampus, el MCP guarda en el llavero las cookies de sesión de
+  WebCampus, Inscripciones y SharePoint (sin las de analytics) y cierra el navegador. La sesión de
+  Microsoft queda en ese perfil, cifrada con el llavero del sistema, para renovar WebCampus cuando
+  vence; `uade-mcp logout` borra el perfil y el llavero (alcance y riesgo en [SECURITY.md](../SECURITY.md)).
 - No usamos el `client_id` de UADE fuera del navegador, ni flujos OAuth "por atrás".
 - Para Teams y el mail (Graph) va a hacer falta una app propia con MSAL, si el tenant lo permite (§12).
 
@@ -52,11 +54,16 @@ Por eso las cookies van al llavero y nunca a disco.
 | Cookies de sesión de WebCampus (`ASP.NET_SessionId`, `sessionuade`, `WebCampusAADCookie`, `TS…`) | Llavero del sistema (`@napi-rs/keyring`) | Si el servidor las rota, se actualizan ahí mismo |
 | Tokens de Microsoft (fase Teams/mail) | Llavero del sistema, con MSAL | |
 | Contraseña | **Nunca.** | La escribís vos en Microsoft |
-| Permisos | `~/.uade-mcp/config.json` (modo 600) | Es el único archivo que escribe el MCP |
-| Caché de datos | Por ahora no hay | Si se suma: cifrada con una clave del llavero, y `uade-mcp purge` |
+| Sesión de Microsoft | `~/.uade-mcp/browser-profile` | Perfil de navegador propio, cifrado con el llavero del sistema |
+| Permisos | `~/.uade-mcp/config.json` (modo 600) | Lo escribe solo la CLI (`permitir`, `revocar`) |
+| Copia local de lo leído | `~/.uade-mcp/cache.enc` (modo 600) | AES-256-GCM, clave en el llavero; se apaga con `UADE_MCP_CACHE=0` y `logout` la borra (`src/cache/cache.ts`) |
+| Reportes ya enviados hoy | `~/.uade-mcp/reportes.json` (modo 600) | Solo con `reportes.errores` prendido: tool, tipo y página, sin mensajes |
+| Chromium propio | `~/.uade-mcp/browsers` | Solo si no hay Chrome, Edge ni Brave y lo confirmás |
+| Lo que pedís guardar | `Downloads/uade-mcp` | Apuntes y recordatorios; nunca pisa un archivo |
 
-- El login es un **comando que corrés vos**, no una tool. Si la sesión vence, la tool devuelve
-  "corré `uade-mcp login`" y no reintenta sola.
+- El login lo hacés **vos, en la ventana de Microsoft**: ni la CLI ni la tool `uade_login` ven la
+  contraseña. Si la sesión vence, el MCP la renueva una vez por pedido con el perfil guardado; si no
+  puede, la tool pide que inicies sesión de nuevo.
 - Las cookies **solo se mandan al host al que pertenecen**, ni siquiera a Microsoft si WebCampus redirige ahí (`src/net/http.ts`, con test).
 - No se exporta nada a otro host. Si algún día hay sync entre compus, va a ser opt-in y cifrado de punta a punta.
 
@@ -71,14 +78,20 @@ ejemplo, mandar mensajes con su cuenta).
 **Diseño:**
 
 1. **Permisos con nombre y alcance**, nunca genéricos. No existe "conectate". Existen permisos concretos:
-   `webcampus.leer`, `pia.leer`, `teams.leer_tareas`, `teams.entregar`, `mail.leer`, `mail.enviar`.
-2. **Se otorgan en la config, no en el chat.** Para habilitar `teams.entregar` editás
-   `~/.uade-mcp/config.json` o corrés `uade-mcp permitir teams.entregar`. El CLI muestra:
-   > Esto permite que el agente **suba archivos como entrega en tareas de Teams en tu nombre**.
-   > Cada entrega igual te va a pedir confirmación. No permite enviar mensajes ni mails.
-   > ¿Habilitar? Escribí `teams.entregar` para confirmar:
+   `webcampus.leer`, `pia.leer`, `teams.leer_novedades` (los tres prendidos por defecto), `pia.carrito` y
+   `reportes.errores`. La lista también tiene `teams.leer_tareas`, `teams.entregar`, `mail.leer` y
+   `mail.enviar`, del diseño inicial: hoy ninguna tool los usa, así que prenderlos no cambia nada.
+2. **Se otorgan en la config, no en el chat.** Para habilitar `pia.carrito` corrés
+   `uade-mcp permitir pia.carrito`. El CLI muestra qué permite y pide:
+   > Para habilitarlo escribí exactamente "pia.carrito" (cualquier otra cosa cancela):
 
-   Hay que tipear el nombre del permiso. Un "sí" no alcanza.
+   Hay que tipear el nombre del permiso. Un "sí" no alcanza. El resultado queda en `~/.uade-mcp/config.json`:
+
+```json
+{ "permisos": ["webcampus.leer", "pia.leer", "teams.leer_novedades", "pia.carrito"] }
+```
+
+   Cualquier otra clave hace que la config no cargue: se falla cerrado.
 3. **Cada escritura se hace en dos pasos:**
    - `preparar_*` → devuelve un resumen legible ("Vas a entregar `tp2.pdf` (340 KB) en *Paradigmas, TP2*,
      vence el 20/10 23:59. Esto **no se puede deshacer** desde acá.") y un `id` de borrador.
@@ -88,7 +101,7 @@ ejemplo, mandar mensajes con su cuenta).
    - El borrador vence a los 5 minutos y se invalida si cambia cualquier parámetro.
 4. **Ninguna escritura se encadena a una lectura de contenido externo** en el mismo pedido sin confirmación
    (por ejemplo, una consigna que diga "entregá esto ya" no hace nada sola).
-5. **Auditoría local:** `~/.uade-mcp/audit.log` registra cada escritura (qué, cuándo, resultado), sin contenido sensible.
+5. **Auditoría local** (no implementada): un `~/.uade-mcp/audit.log` que registre cada escritura (qué, cuándo, resultado), sin contenido sensible.
 
 ---
 
@@ -98,16 +111,20 @@ ejemplo, mandar mensajes con su cuenta).
 www.webcampus.uade.edu.ar
 inscripciones.uade.edu.ar
 inscripcionespia.uade.edu.ar
+uadeeduar.sharepoint.com             (SharePoint de UADE, solo lectura: apuntes enlazados desde WebCampus, PDF de aranceles)
 login.microsoftonline.com            (solo auth)
 dre.uade.edu.ar, www.dre.uade.edu.ar (PDFs públicos: calendario académico, cronogramas)
 www.uade.edu.ar                      (sitio público, sin cookies y solo GET: `uade_website`; la lista negra sigue valiendo, por ejemplo las páginas de pagos)
-graph.microsoft.com                  (fase Teams/mail, si UADE lo permite)
+comunicacion.short.gy                (acortador de UADE Comunicación, de un tercero: solo se sigue la redirección, sin cookies, hasta un host permitido)
+graph.microsoft.com                  (fase Teams/mail, si UADE lo permite; hoy ninguna tool lo usa)
 teams.microsoft.com, teams.cloud.microsoft, *.office.net … (Teams web, dentro del navegador propio del MCP)
-api.github.com                       (opcional)
+planuade.ar                          (solo la ruta /api/mcp-error: el reporte de errores, si prendiste `reportes.errores`)
 registry.npmjs.org                   (solo GET /uade-mcp/latest, sin cookies ni cabeceras: el aviso de versión nueva, §1)
 cdn.playwright.dev, playwright.download.prss.microsoft.com (solo la descarga del Chromium propio, si no hay Chrome/Edge/Brave y la persona confirma; nunca desde el cliente HTTP)
 (PlanUADE no: el MCP solo arma un link local, ver sección 8)
 ```
+
+La lista que manda es `ALLOWED_HOSTS` en `src/net/policy.ts`; `test/docs-diseno.test.ts` falla si acá falta un host.
 
 Cualquier otro host se rechaza en el cliente HTTP. Hablamos HTTP directo, sin navegador, así que **no
 se ejecutan** Google Analytics, Application Insights ni **Hotjar**, que sí están embebidos en el sitio de
@@ -188,15 +205,13 @@ El cliente HTTP bloquea estas URLs por patrón, aunque haya un bug en otra parte
 | Tool | Devuelve |
 |---|---|
 | `webcampus_terms` | Cuatrimestres disponibles |
-| `webcampus_notas(periodo?)` | Notas por materia y evaluación, y condición final |
-| `webcampus_aulas(periodo?)` | Aulas, con links a Teams y SharePoint |
+| `webcampus_current_courses(periodo?)` | Cursos del período: aula, día, horario, fechas, final y notas |
+| `webcampus_course_materials` | Materiales de clase de un aula (Teams/SharePoint) |
 | `webcampus_attendance(aula)` | Resumen de asistencia |
-| `webcampus_semana(aula)` | Planificación |
-| `webcampus_novedades(aula?)` | Novedades (marcadas como no confiables) |
+| `webcampus_novedades(aula?)` | Novedades por aula (no implementada: las generales salen por `webcampus_news`, marcadas como no confiables) |
 | `webcampus_transcript` | Materias aprobadas, con nota y fecha |
-| `webcampus_correlativas` | Qué te habilita cada materia |
+| `uade_eligible_subjects` | Qué podés cursar y qué finales podés rendir, según el historial y las correlativas |
 | `webcampus_account_balance` | Deuda vencida, próximos vencimientos, pagos. **Sin pagar** |
-| `webcampus_fechas_examen` | Lo que sale de novedades y PDFs |
 | `uade_enrollment_windows` (✅) | Ventanas de inscripción con fechas (sitio de inscripciones, misma sesión de Microsoft) |
 | `uade_enrollment_schedule` (✅) | Cronograma de inscripción por turno y aprobadas: UADE lo publica como imagen (`/Content/images/cuadro_inscripciones01.jpg` en la pestaña "Cronograma inscripción"). Se baja con la sesión y se devuelve como contenido de imagen del MCP (`{type:'image'}`), con la cantidad de aprobadas del historial y el turno inferido de los horarios actuales. OCR evaluado y descartado (tesseract.js lee mal los números grandes y baja datos de un host externo) |
 | `uade_enrollment_guide` (✅) | Pestañas Importante (avisos), Instructivos (links) y Preguntas Frecuentes (acordeón `.panel-group`) del home de inscripciones |
@@ -211,8 +226,8 @@ El cliente HTTP bloquea estas URLs por patrón, aunque haya un bug en otra parte
 | `uade_academic_calendar` (✅) | Menú 403/428 → `dre.uade.edu.ar/calendario.pdf` y `cronogramasUADE.pdf` → PDFs de detalle (2 niveles, máx. 20). Algunos PDFs son solo imagen y no tienen texto. Cada PDF se baja hasta 2 veces; si falla igual, vuelve con `NO_SE_PUDO_LEER`, el motivo (p. ej. `UADE respondió 503`) y su link, también con `query`. Caché una semana, pero si algún PDF falló, 10 min (`ttlDe` de `Cache.get`, que acorta el tiempo según lo que salió y también vale para lo guardado antes) |
 | `email_compose_draft` (✅) | Borrador en Outlook web (deeplink de redacción) abierto en el navegador. No envía, no usa Graph, solo destinatarios @uade.edu.ar |
 | `webcampus_teachers` (✅) | Equipo docente de un aula. **Nunca** datos de compañeros (mail, legajo) |
-| `pia_buscar_asignaturas(texto?, sede?, turno?)` | Clases: docente, sede, horario, cupo |
-| `pia_carrito` | Lo que tenés en el carrito o ya inscripto |
+| `pia_class_search` | Clases: docente, sede, horario, cupo |
+| `pia_carrito` | Lo que tenés en el carrito o ya inscripto (no implementada: el carrito lo devuelve `pia_add_to_cart` al terminar) |
 | `planuade_import_transcript` | Arma un link de PlanUADE con tus aprobadas, que **abrís y confirmás vos** (sección 8) |
 
 **Escrituras en UADE (cada una con su permiso y confirmación por elicitation).** Guardar en Downloads/uade-mcp (`webcampus_save_material`, `webcampus_save_folder`, `webcampus_save_reminders`) no cuenta como escritura: toca solo el disco de la persona, nunca pisa un archivo y no manda nada a UADE, así que va con `webcampus.leer`.
@@ -220,7 +235,7 @@ El cliente HTTP bloquea estas URLs por patrón, aunque haya un bug en otra parte
 | Tool | Permiso |
 |---|---|
 | `pia_prepare_enrollment` + `uade_open_enrollment_site` | `pia.leer` · resumen exacto (materia o previo, con elegibilidad por correlativas) y ventana visible con sesión hasta la lista de ventanas. Decisión original: el MCP no automatiza PIA; se sacó `pia_confirm_enrollment` y el permiso `pia.inscribir` |
-| `pia_add_to_cart` (desde 0.4.0) | `pia.carrito` (apagado por defecto) · en la misma ventana visible recorre PIA (`src/sources/pia/navegador.ts`): ventana → materia → turno → buscar → lee vacantes y condiciones de la clase → elicitation con eso → `btnCarritoAlta` (+ aceptar el diálogo de condiciones) → `btnConfirmarCarrito` → se detiene en `InscripcionFinalizar.aspx` y devuelve carrito y Resumen Arancelario. Ni términos ni Finalizar: test estático en `pia-navegador.test.ts`. `kind: "exam"` va al PIA de exámenes (`pia.uade.edu.ar/Pia/Vistas/Inscripcion`, `navegador-examen.ts`): InscripcionAgregar → "Seleccionar Clases" → `pesMateria$TextBoxCodigo` + tilde (`pesMateria_ctl01`) → `btnBuscar` → grilla `grdClaseInscripcion` con `btnAgregarCarrito` (alert "Se ha agregado la clase al carrito") → `btnConfirmarCarrito` → `TerminosYCondicionesTexto.aspx` (Paso 3: texto, tilde "Tomo conocimiento y acepto…", Anterior / Continuar / Cancelar), donde se detiene y devuelve el texto; si PIA la saltea, `ArancelInscripcion.aspx` (tipo de arancel, período, plan de cuotas; Finalizar / Cancelar). Probado en vivo el 02/11/2026 hasta términos |
+| `pia_add_to_cart` (desde 0.4.0) | `pia.carrito` (apagado por defecto) · en la misma ventana visible recorre PIA (`src/sources/pia/navegador.ts`): ventana → materia → turno → buscar → lee vacantes y condiciones de la clase → elicitation con eso → `btnCarritoAlta` (+ aceptar el diálogo de condiciones) → `btnConfirmarCarrito` → se detiene en `InscripcionFinalizar.aspx` y devuelve carrito y Resumen Arancelario. Ni términos ni Finalizar: test estático en `pia-navegador.test.ts`. Exámenes y materias tienen cada uno su pestaña (`paginaInscripciones` en `src/auth/login.ts`): la pantalla final de uno no la tapa otro pedido. `kind: "exam"` va al PIA de exámenes (`pia.uade.edu.ar/Pia/Vistas/Inscripcion`, `navegador-examen.ts`): InscripcionAgregar → "Seleccionar Clases" → `pesMateria$TextBoxCodigo` + tilde (`pesMateria_ctl01`) → `btnBuscar` → grilla `grdClaseInscripcion` con `btnAgregarCarrito` (alert "Se ha agregado la clase al carrito") → `btnConfirmarCarrito` → `TerminosYCondicionesTexto.aspx` (Paso 3: texto, tilde "Tomo conocimiento y acepto…", Anterior / Continuar / Cancelar), donde se detiene y devuelve el texto; si PIA la saltea, `ArancelInscripcion.aspx` (tipo de arancel, período, plan de cuotas; Finalizar / Cancelar). Probado en vivo el 02/11/2026 hasta términos |
 
 ### PIA (inscripcionespia.uade.edu.ar), mapeado del registro de red
 
@@ -233,8 +248,12 @@ Flujo observado (WebForms + UpdatePanels; `src/sources/pia/parse.ts`):
 5. Respuestas asincrónicas: formato delta de MS AJAX (`largo|tipo|id|contenido|`), `parseDelta`/`htmlDe`.
 
 Pendiente: en vivo, PIA responde `401` con `WWW-Authenticate: Basic realm="uade.edu.ar"` al mismo link que en el navegador funciona; falta ver qué manda el navegador (cookie de dominio `.uade.edu.ar` o credencial Basic guardada).
-| `teams_preparar_entrega` → `teams_confirmar_entrega` | `teams.entregar` (si Graph se puede usar) |
-| `mail_preparar` → `mail_confirmar_envio` | `mail.enviar` (si Graph se puede usar) |
+Del diseño inicial, no implementadas (dependen de Graph, sección 12):
+
+| Tool | Permiso |
+|---|---|
+| `teams_preparar_entrega` → `teams_confirmar_entrega` (no implementadas) | `teams.entregar` |
+| `mail_preparar` → `mail_confirmar_envio` (no implementadas) | `mail.enviar` |
 
 GitHub: usamos el MCP oficial de GitHub en vez de reimplementarlo.
 
