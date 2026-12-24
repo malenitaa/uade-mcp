@@ -6,7 +6,7 @@ Issues y pull requests son bienvenidos. Para algo más grande que un arreglo, ab
 
 ## Preparar el entorno
 
-Necesitás Node.js 22 o más nuevo.
+Necesitás Node.js 22.12 o más nuevo.
 
 ```sh
 git clone https://github.com/malenitaa/uade-mcp.git && cd uade-mcp
