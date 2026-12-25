@@ -61,9 +61,21 @@ export function setRenovador(fn: (() => Promise<boolean>) | null): void {
   renovador = fn;
 }
 
+// Un intento que no alcanzó (Microsoft pide la clave: hace falta la ventana) espera hasta 45 s, y el
+// siguiente va a fallar igual. Una pregunta son varios pedidos y a veces varias tools seguidas: durante
+// dos minutos los demás informan la sesión vencida sin volver a esperar. uade_login no pasa por acá.
+const RECUERDO_MS = 2 * 60 * 1000;
+let falloEn: number | null = null;
+export function olvidarRenovacionFallida(): void {
+  falloEn = null;
+}
+
 // Para sitios que no avisan la sesión vencida con un redirect (Inscripciones responde 500).
 export async function renovarSesion(): Promise<boolean> {
-  return renovador ? renovador().catch(() => false) : false;
+  if (!renovador || (falloEn !== null && Date.now() - falloEn < RECUERDO_MS)) return false;
+  const ok = await renovador().catch(() => false);
+  falloEn = ok ? null : Date.now();
+  return ok;
 }
 
 export class SessionClient {
@@ -103,7 +115,7 @@ export class SessionClient {
       return await this.requestOnce(path, init);
     } catch (err) {
       // Sesión vencida: una renovación automática y un solo reintento (las de PIA no se renuevan así).
-      if (err instanceof SessionExpiredError && !reintento && renovador && !this.site.sesionPorUrl && (await renovador().catch(() => false))) {
+      if (err instanceof SessionExpiredError && !reintento && !this.site.sesionPorUrl && (await renovarSesion())) {
         return this.request(path, init, true);
       }
       throw err;

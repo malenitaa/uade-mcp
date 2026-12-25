@@ -11,6 +11,7 @@ import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium, type BrowserContext, type Page } from 'playwright-core';
 import { findBrowser } from '../net/browser.js';
+import { olvidarRenovacionFallida } from '../net/session.js';
 import { INSCRIPCIONES, INSCRIPCIONES_ACCOUNT } from '../sources/inscripciones/index.js';
 import { SHAREPOINT, SHAREPOINT_ACCOUNT } from '../sources/sharepoint/index.js';
 import { SESSION_ACCOUNT, WEBCAMPUS } from '../sources/webcampus/client.js';
@@ -71,7 +72,9 @@ export function mensajeVentana(navegador: string): string {
 let enCurso: Promise<Resultado> | null = null;
 
 export function iniciarSesion(op: Opciones): Promise<Resultado> {
-  if (!enCurso) enCurso = correr(op).finally(() => { enCurso = null; });
+  if (!enCurso) {
+    enCurso = correr(op).then((r) => { if (r.ok) olvidarRenovacionFallida(); return r; }).finally(() => { enCurso = null; });
+  }
   return enCurso;
 }
 
