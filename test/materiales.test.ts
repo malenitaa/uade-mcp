@@ -61,6 +61,13 @@ describe('guardar en Downloads/uade-mcp', () => {
     expect(readdirSync(join(home, 'Downloads'))).toEqual(['uade-mcp']); // nada en Downloads directo
   });
 
+  it('un .html bajado no se guarda, aunque el MCP sí guarde el .html que genera él', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'home-'));
+    await expect(guardarEnSalida('apunte.html', new Uint8Array([1]), home)).rejects.toThrow('ese tipo');
+    await expect(guardarEnSalida('apunte.html', new Uint8Array([1]), home, ['CLASE 1'])).rejects.toThrow('ese tipo');
+    expect(readdirSync(join(home, 'Downloads', 'uade-mcp'))).toEqual(['CLASE 1']); // ningún archivo
+  });
+
   it('una carpeta entera va a Downloads/uade-mcp/<carpeta>/<subcarpeta>, con nombres saneados', async () => {
     const home = mkdtempSync(join(tmpdir(), 'home-'));
     const a = await guardarEnSalida('t.pdf', new Uint8Array([1]), home, ['CLASE 14 30-10', 'Teoría']);

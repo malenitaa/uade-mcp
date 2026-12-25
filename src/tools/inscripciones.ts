@@ -9,9 +9,7 @@ import { MAX_MATERIAS, planificar, sedesPorMateria, variadas } from '../sources/
 import { semanaHtml, semanaIcs } from '../sources/planificador/semana.js';
 import { buildSemanaLink } from '../sources/planificador/link.js';
 import { openInBrowser } from '../net/open-browser.js';
-import { carpetaSalida, openGeneratedFile } from '../net/open-browser.js';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { guardarEnSalida, openGeneratedFile } from '../net/open-browser.js';
 import { WebCampus } from '../sources/webcampus/index.js';
 import type { ClaseOfertada } from '../sources/webcampus/parse.js';
 import { cache, TTL } from '../cache/cache.js';
@@ -75,11 +73,12 @@ export function registerInscripcionesTools(
     {
       title: 'Enrollment schedule: which day I enroll',
       description:
-        'The enrollment calendar UADE publishes as an IMAGE on inscripciones.uade.edu.ar ("Cronograma inscripción"): one column per modality (Campus Costa / online / virtual / MRI, presencial mañana, tarde, noche) and, on the right, a scale of passed subjects (+de 30, 20, 10, 0) that decides each student\'s day; the bottom rows are "Inscripción a Ausente / Recursa / A Final" and "Inscripción a Optativas". Returns the image itself (read it), the student\'s number of passed subjects (transcript), their inferred current shift and the open enrollment windows, so you can answer "¿qué día me toco anotarme?" directly: find the column of the shift, then the row whose band on the right scale contains the number of passed subjects. file=true also saves the image to Downloads/uade-mcp (for clients that cannot see images).',
+        'The enrollment calendar UADE publishes as an IMAGE on inscripciones.uade.edu.ar ("Cronograma inscripción"): one column per modality (Campus Costa / online / virtual / MRI, presencial mañana, tarde, noche) and, on the right, a scale of passed subjects (+de 30, 20, 10, 0) that decides each student\'s day; the bottom rows are "Inscripción a Ausente / Recursa / A Final" and "Inscripción a Optativas". Returns the image itself (read it), the student\'s number of passed subjects (transcript), their inferred current shift and the open enrollment windows, so you can answer "¿qué día me toco anotarme?" directly: find the column of the shift, then the row whose band on the right scale contains the number of passed subjects. file=true also saves the image to Downloads/uade-mcp (for clients that cannot see images); it never overwrites a file (a second copy gets " (2)").',
       inputSchema: {
         file: z.boolean().default(false).describe('also save the image to Downloads/uade-mcp'),
       },
-      annotations: READ_ONLY,
+      // Con file=true escribe en el disco de la persona: no se anuncia como solo lectura.
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
     ({ file }) =>
       read(async () => {
@@ -120,7 +119,7 @@ export function registerInscripcionesTools(
         };
         if (file) {
           const ext = img.value.mimeType === 'image/png' ? 'png' : 'jpg';
-          salida.archivo = guardarSalidaBytes(`cronograma-inscripcion.${ext}`, Buffer.from(img.value.base64, 'base64'));
+          salida.archivo = await guardarEnSalida(`cronograma-inscripcion.${ext}`, Buffer.from(img.value.base64, 'base64'));
         }
         return salida;
       }),
@@ -280,7 +279,7 @@ export function registerPlanCuatrimestreTools(
   granted: ReadonlySet<Permission>,
   wc = new WebCampus(),
   insc = new Inscripciones(),
-  escribir: (nombre: string, contenido: string) => string = guardarSalida,
+  escribir: (nombre: string, contenido: string) => Promise<string> = guardarSemana,
   abrir: (ruta: string) => Promise<void> = openGeneratedFile,
   abrirWeb: (url: string) => Promise<void> = openInBrowser,
 ): void {
@@ -384,8 +383,8 @@ export function registerPlanCuatrimestreTools(
         if (file && r.combinaciones.length) {
           const ahora = new Date();
           const sello = ahora.toISOString().slice(0, 16).replace(/[-:T]/g, '');
-          const html = escribir(`semana-${sello}.html`, semanaHtml(r.combinaciones, { carrera: h.value.carrera, generado: ahora, filtros, periodo: periodo?.aviso }));
-          const ics = escribir(`semana-${sello}.ics`, semanaIcs(r.combinaciones[0]!.clases, ahora));
+          const html = await escribir(`semana-${sello}.html`, semanaHtml(r.combinaciones, { carrera: h.value.carrera, generado: ahora, filtros, periodo: periodo?.aviso }));
+          const ics = await escribir(`semana-${sello}.ics`, semanaIcs(r.combinaciones[0]!.clases, ahora));
           await abrir(html).catch(() => {});
           resultado.archivos = { html, calendario: ics, nota: 'Se abrió el archivo en tu navegador. El .ics tiene la opción 1: abrilo para sumarla a tu calendario.' };
         }
@@ -394,14 +393,11 @@ export function registerPlanCuatrimestreTools(
   );
 }
 
-export function guardarSalida(nombre: string, contenido: string | Uint8Array): string {
-  const dir = carpetaSalida();
-  mkdirSync(dir, { recursive: true });
-  const ruta = join(dir, nombre.replace(/[^\w.-]/g, '_'));
-  writeFileSync(ruta, contenido, { mode: 0o600 });
-  return ruta;
+// La semana que arma el MCP (.html y .ics) se guarda como todo lo demás, sin pisar nada. El .html se
+// permite solo acá, porque lo genera el MCP: lo que se baja de terceros sigue sin poder ser .html.
+function guardarSemana(nombre: string, contenido: string): Promise<string> {
+  return guardarEnSalida(nombre, new TextEncoder().encode(contenido), undefined, [], /\.(html|ics)$/i);
 }
-const guardarSalidaBytes = guardarSalida;
 
 // Turno de cursada según la hora de inicio de las clases (mañana hasta las 12, tarde hasta las 18).
 export function turnoDeCursada(horarios: (string | null)[]): string | null {
