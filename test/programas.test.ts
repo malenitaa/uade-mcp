@@ -8,7 +8,7 @@ import { buscarMateria, datosDelArchivo, programa } from '../src/sources/webcamp
 import { registerWebCampusTools } from '../src/tools/webcampus.js';
 import type { WebCampus } from '../src/sources/webcampus/index.js';
 
-// La copia local cifrada no se toca desde los tests: el llavero y ~/.uade-mcp son reales.
+// La copia local cifrada no se usa en estos tests.
 vi.mock('../src/cache/cache.js', () => ({ TTL: { dia: 1, mes: 1 }, cache: { get: async (_k: string, _ttl: number, fn: () => Promise<unknown>) => ({ value: await fn(), actualizado: '2026-11-07T00:00' }) } }));
 
 const PDF = new Uint8Array(readFileSync(new URL('./fixtures/programas/matematica-discreta.pdf', import.meta.url)));
