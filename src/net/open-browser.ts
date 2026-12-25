@@ -89,9 +89,9 @@ export function openGeneratedFile(raw: string, exec: typeof execFile = execFile)
 // Guarda un archivo que bajó el MCP (un apunte de SharePoint) en su carpeta de salida, nunca en otro
 // lado: nombre saneado (sin rutas, sin caracteres de control, sin empezar con punto), solo tipos de
 // documento, sin pisar nada (si ya existe, agrega " (2)", " (3)"…) y solo legible por la persona.
-export function nombreSeguro(nombre: string): string {
+export function nombreSeguro(nombre: string, tipos: RegExp = EXTENSIONES_DOCUMENTO): string {
   const plano = basename(nombre.replace(/[\\/]/g, '_')).replace(/[\x00-\x1f\x7f]/g, '').replace(/\s+/g, ' ').trim().replace(/^\.+/, '');
-  if (!plano || !EXTENSIONES_DOCUMENTO.test(plano)) throw new ErrorDeUso(`No guardo archivos de ese tipo (${nombre || 'sin nombre'}): solo documentos, planillas, presentaciones, imágenes o zip.`);
+  if (!plano || !tipos.test(plano)) throw new ErrorDeUso(`No guardo archivos de ese tipo (${nombre || 'sin nombre'}): solo documentos, planillas, presentaciones, imágenes o zip.`);
   const ext = extname(plano);
   const base = plano.slice(0, plano.length - ext.length).slice(0, 100);
   return base + ext;
@@ -105,10 +105,12 @@ export function segmentoSeguro(nombre: string): string {
   return plano;
 }
 
-export async function guardarEnSalida(nombre: string, bytes: Uint8Array, home = homedir(), subcarpetas: readonly string[] = []): Promise<string> {
+// `tipos` solo cambia para lo que el MCP genera él mismo (la semana en .html): lo bajado va siempre con
+// los tipos de documento.
+export async function guardarEnSalida(nombre: string, bytes: Uint8Array, home = homedir(), subcarpetas: readonly string[] = [], tipos: RegExp = EXTENSIONES_DOCUMENTO): Promise<string> {
   const dir = join(carpetaSalida(home), ...subcarpetas.map(segmentoSeguro));
   mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const seguro = nombreSeguro(nombre);
+  const seguro = nombreSeguro(nombre, tipos);
   const ext = extname(seguro);
   const base = seguro.slice(0, seguro.length - ext.length);
   for (let i = 1; i <= 50; i++) {

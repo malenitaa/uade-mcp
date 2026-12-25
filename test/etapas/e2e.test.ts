@@ -15,7 +15,7 @@ const GRUPOS = {
   utilidades: ['email_compose_draft', 'uade_refresh', 'uade_login'],
 };
 // Las que escriben en el disco de la persona o abren una ventana: no se anuncian como solo lectura.
-const NO_SOLO_LECTURA = ['webcampus_save_reminders', 'webcampus_save_material', 'webcampus_save_folder', 'planuade_import_transcript', 'uade_plan_next_term', 'uade_open_enrollment_site', 'pia_pack_search', 'pia_equivalence_simulation', 'pia_add_to_cart', 'email_compose_draft', 'uade_login'];
+const NO_SOLO_LECTURA = ['webcampus_save_reminders', 'webcampus_save_material', 'webcampus_save_folder', 'planuade_import_transcript', 'uade_plan_next_term', 'uade_enrollment_schedule', 'uade_open_enrollment_site', 'pia_pack_search', 'pia_equivalence_simulation', 'pia_add_to_cart', 'email_compose_draft', 'uade_login'];
 
 let s: Simulada;
 // Sesión vencida a pedido: WebCampus manda al login, como hace el sitio real.
