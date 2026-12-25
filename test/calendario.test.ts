@@ -9,7 +9,7 @@ import { registerCalendarioTools } from '../src/tools/calendario.js';
 
 const fx = (p: string) => new Uint8Array(readFileSync(new URL(`./fixtures/calendario/${p}`, import.meta.url)));
 afterEach(() => vi.unstubAllGlobals());
-// La copia local cifrada no se toca desde los tests: el llavero y ~/.uade-mcp son reales.
+// La copia local cifrada no se usa en estos tests.
 vi.mock('../src/cache/cache.js', () => ({ TTL: { semana: 1 }, cache: { get: async (_k: string, _ttl: number, fn: () => Promise<unknown>) => ({ value: await fn(), actualizado: '2026-11-03T00:00' }) } }));
 
 describe('Calendario.documentos', () => {
