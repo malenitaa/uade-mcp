@@ -22,10 +22,12 @@ vi.mock('@napi-rs/keyring', () => ({
   },
 }));
 // El navegador es el real, pero oculto, sin salida a internet y con las respuestas de este archivo.
+// ignoreDefaultArgs se anula para que arranque con el llavero de mentira de Playwright y no con el del
+// sistema: el perfil es temporal y los datos son inventados.
 vi.mock('playwright-core', async (importar) => {
   const real = await importar<typeof import('playwright-core')>();
   return { ...real, chromium: { launchPersistentContext: async (dir: string, op: { args: string[] }) => {
-    amb.ctx = await real.chromium.launchPersistentContext(dir, { ...op, headless: !process.env.UADE_VISIBLE, args: [...op.args, '--host-resolver-rules=MAP * ~NOTFOUND'] });
+    amb.ctx = await real.chromium.launchPersistentContext(dir, { ...op, ignoreDefaultArgs: undefined, headless: !process.env.UADE_VISIBLE, args: [...op.args, '--host-resolver-rules=MAP * ~NOTFOUND'] });
     await amb.preparar!(amb.ctx);
     return amb.ctx;
   } } };
