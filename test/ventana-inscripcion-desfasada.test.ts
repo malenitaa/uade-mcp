@@ -172,9 +172,11 @@ describe('con una copia que no se pudo actualizar', () => {
   it('pia_class_search dice de cuándo son las ventanas', async () => {
     const { tools, vencer } = await conSesionQueVence();
     const args = { subjects: ['9.9.102'] };
-    expect(JSON.parse(texto(await tools.pia_class_search!(args))).aviso).toBeUndefined();
+    expect(JSON.parse(texto(await tools.pia_class_search!(args))).avisoDeCopia).toBeUndefined();
     vencer('2030-03-03T10:00:00Z');
-    expect(JSON.parse(texto(await tools.pia_class_search!(args))).aviso).toMatch(COPIA);
+    const conCopia = JSON.parse(texto(await tools.pia_class_search!(args)));
+    expect(conCopia.avisoDeCopia).toMatch(COPIA);
+    expect(conCopia.aviso).not.toMatch(COPIA); // la marca de texto ajeno va aparte (#141)
     vencer('2030-03-21T10:00:00Z');
     const r = await tools.pia_class_search!(args);
     expect(r.isError).toBe(true);

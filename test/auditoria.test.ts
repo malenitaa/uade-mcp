@@ -5,7 +5,7 @@ import { PolicyError } from '../src/net/policy.js';
 import { SessionClient, SessionExpiredError } from '../src/net/session.js';
 import { SharePointClient } from '../src/sources/sharepoint/index.js';
 import { parseDocentes } from '../src/sources/webcampus/parse.js';
-import { untrusted } from '../src/untrusted.js';
+import { untrusted, UNTRUSTED_NOTE } from '../src/untrusted.js';
 import { readFileSync } from 'node:fs';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { TEAMS_HOST } from '../src/sources/teams/index.js';
@@ -13,6 +13,20 @@ import { PageChangedError } from '../src/sources/webcampus/parse.js';
 import { run } from '../src/tools/common.js';
 import { registerMaterialesTools } from '../src/tools/materiales.js';
 import { registerPiaTools } from '../src/tools/pia.js';
+
+// #141: lo que estas cuatro funciones leen en la ventana de PIA se reemplaza por datos inventados,
+// para probar la forma de la respuesta de las tools sin navegador.
+const CARTEL = vi.hoisted(() => 'Cartel ficticio de PIA: valen las equivalencias vigentes a la fecha. Consultas a ficticio@uade.edu.ar.');
+vi.mock('../src/sources/pia/packs.js', async (real) => ({ ...(await real<object>()), buscarPacks: async () => ({ turno: 'NOCHE', anio: '1', carrera: 'LIC. DE PRUEBA', packs: [], sinDatos: null }) }));
+vi.mock('../src/sources/pia/equivalencias.js', async (real) => ({
+  ...(await real<object>()),
+  simularEquivalencias: async () => ({
+    origen: { carrera: 'LIC. DE PRUEBA', plan: '1' }, destino: { carrera: 'ING. DE PRUEBA', plan: '2' }, mensaje: null, aviso: CARTEL,
+    anios: [{ anio: 'PRIMER AÑO', materias: [{ codigo: '9.9.001', materia: 'MATERIA FICTICIA', estado: 'reconocida', origen: null, condicion: null }] }],
+  }),
+}));
+vi.mock('../src/sources/pia/navegador.js', async (real) => ({ ...(await real<object>()), llevarAFinalizar: async () => ({ form: {}, pendientes: [], aranceles: [], terminos: 'Términos ficticios' }) }));
+vi.mock('../src/sources/pia/navegador-examen.js', async (real) => ({ ...(await real<object>()), llevarAFinalExamen: async () => ({ pantalla: 'terminos', avisoPia: null, clase: null, terminos: 'Términos ficticios' }) }));
 
 afterEach(() => vi.unstubAllGlobals());
 function stub(route: (u: URL, init: RequestInit) => Response) {
@@ -130,5 +144,61 @@ describe('auditoría', () => {
       expect(lanzamientos, f).toBeGreaterThan(0);
       expect(src.match(/ignoreDefaultArgs: SIN_LLAVERO_FALSO/g)?.length ?? 0, f).toBe(lanzamientos);
     }
+  });
+});
+
+describe('#141: en las tools de PIA, `aviso` es la marca de texto ajeno y nada más', () => {
+  type R = { content: { type: string; text: string }[]; isError?: boolean };
+  const LINK = 'https://inscripcionespia.uade.edu.ar/x?param=FICTICIO';
+  function piaFalsa() {
+    const tools: Record<string, { descripcion: string; llamar: (a: Record<string, unknown>, extra: { signal: AbortSignal }) => Promise<R> }> = {};
+    const server = {
+      registerTool: (n: string, c: { description: string }, cb: (typeof tools)[string]['llamar']) => { tools[n] = { descripcion: c.description, llamar: cb }; },
+      server: { getClientCapabilities: () => ({ elicitation: {} }) },
+    };
+    const ventana = (tipo: string) => ({ sede: null, nombre: `Ventana ficticia de ${tipo}`, tipo, abierta: true, desde: null, hasta: null, link: LINK });
+    const insc = { ventanas: async () => ['inscripcion', 'pack', 'examenes'].map(ventana), linkProgramacion: async () => '/x' };
+    const materia = { codigo: '9.9.102', nombre: 'MATERIA FICTICIA', horas: 68, anio: 'PRIMER AÑO', situacion: 'final_pendiente', situacionTexto: '', nota: null, notaTexto: null, fechaAprobacion: null, fechaRegularizacion: '2098-07-10', vencimientoRegularidad: '2100-07', intentos: [] };
+    const wc = {
+      historial: async () => ({ carrera: 'LIC. DE PRUEBA', plan: '1', promedio: null, materias: [materia] }),
+      correlativas: async () => ({ plan: '1', materias: [{ codigo: '9.9.102', nombre: 'MATERIA FICTICIA', anio: '1° Año', cuatrimestre: null, anteriores: [] }] }),
+      examenesPrevios: async () => ({ archivo: 'previos.xlsx', filtro: '', examenes: [{ sede: 'SEDE FICTICIA', codigo: '9.9.102', materia: 'MATERIA FICTICIA', fecha: '2100-03-20', hora: '18:30', aula: null, clase: null, docentes: [] }] }),
+      oferta: async () => [{ clase: '3376', codigo: '9.9.102', materia: 'MATERIA FICTICIA', sede: 'SEDE FICTICIA', turno: 'NOCHE', dias: ['L'], horario: '18:30', desde: '2030-03-10', hasta: '2030-07-10' }],
+    };
+    const pia = { buscar: async () => ({ clases: [], materias: [] }) };
+    registerPiaTools(server as never, new Set(['pia.leer', 'pia.carrito']) as never, wc as never, insc as never, pia as never, async () => {}, async () => ({}) as never);
+    return tools;
+  }
+  const llamar = async (tool: string, args: Record<string, unknown>) => {
+    const r = await piaFalsa()[tool]!.llamar(args, { signal: new AbortController().signal });
+    expect(r.isError, r.content[0]!.text).toBeFalsy();
+    return JSON.parse(r.content[0]!.text);
+  };
+
+  it('pia_class_search', async () => {
+    expect((await llamar('pia_class_search', { subjects: ['9.9.102'] })).aviso).toBe(UNTRUSTED_NOTE);
+  });
+
+  it('pia_pack_search', async () => {
+    expect((await llamar('pia_pack_search', { shift: 'NOCHE', year: 1 })).aviso).toBe(UNTRUSTED_NOTE);
+  });
+
+  it('pia_add_to_cart', async () => {
+    expect((await llamar('pia_add_to_cart', { kind: 'class', subject: '9.9.102', classNumber: '3376' })).aviso).toBe(UNTRUSTED_NOTE);
+    expect((await llamar('pia_add_to_cart', { kind: 'exam', subject: '9.9.102' })).aviso).toBe(UNTRUSTED_NOTE);
+  });
+
+  it('pia_equivalence_simulation: el cartel de PIA va entero en cartelDePia, con y sin detail', async () => {
+    for (const detail of [true, false]) {
+      const r = await llamar('pia_equivalence_simulation', { destination: 'ingeniería', detail });
+      expect(r.aviso, `detail=${detail}`).toBe(UNTRUSTED_NOTE);
+      expect(r.cartelDePia, `detail=${detail}`).toBe(CARTEL);
+    }
+  });
+
+  it('la descripción de pia_equivalence_simulation pide transmitir cartelDePia', () => {
+    const d = piaFalsa()['pia_equivalence_simulation']!.descripcion;
+    expect(d).toContain('cartelDePia');
+    expect(d).not.toContain('pass on the aviso text');
   });
 });
