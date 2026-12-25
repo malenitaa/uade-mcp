@@ -170,7 +170,9 @@ export class Inscripciones {
     } catch (err) {
       // Con la sesión vencida este endpoint responde 500 en vez de mandar al login:
       // se pregunta a ValidarUsuario (devuelve true/false) para dar el mensaje correcto.
-      if (err instanceof SessionExpiredError || !(await this.sesionValida())) {
+      // Si terminó en el login, el cliente ya intentó renovar en este pedido: no se insiste.
+      if (err instanceof SessionExpiredError) throw err;
+      if (!(await this.sesionValida())) {
         if (!reintento && (await renovarSesion())) return this.ventanas(true);
         throw new SessionExpiredError('Inscripciones');
       }
