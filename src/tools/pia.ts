@@ -21,6 +21,7 @@ import { resumenClase, resumenPrevio } from '../sources/pia/alta.js';
 import { Pia } from '../sources/pia/index.js';
 import { WebCampus } from '../sources/webcampus/index.js';
 import { READ_ONLY, run, toArgentineDates } from './common.js';
+import { UNTRUSTED_NOTE } from '../untrusted.js';
 import { avisoDeCopia, leerVentanas } from './ventanas.js';
 import { MATERIA, PLAN } from '../codigos.js';
 
@@ -50,6 +51,7 @@ export function registerPiaTools(
   };
   // Lo que una tool arma con una copia que no se pudo actualizar lo dice, con la fecha de la copia:
   // en la respuesta y también si termina en error ("no hay ninguna ventana abierta" según esa copia).
+  // Va en avisoDeCopia: `aviso` queda para la marca de texto ajeno (UNTRUSTED_NOTE).
   const conAvisos = async (fn: (avisos: Set<string>) => Promise<string | object>): Promise<string | object> => {
     const avisos = new Set<string>();
     let r: string | object;
@@ -60,7 +62,7 @@ export function registerPiaTools(
       throw err;
     }
     if (!avisos.size) return r;
-    return typeof r === 'string' ? [r, ...avisos].join('\n') : { ...r, aviso: [...avisos].join(' ') };
+    return typeof r === 'string' ? [r, ...avisos].join('\n') : { ...r, avisoDeCopia: [...avisos].join(' ') };
   };
   const leido = <V>(avisos: Set<string>, que: string, r: { value: V; actualizado: string }): V => {
     const aviso = avisoDeCopia(que, r.actualizado);
@@ -123,6 +125,7 @@ export function registerPiaTools(
           ...resto,
           materias: materias.map((m) => ({ codigo: m.codigo, materia: m.materia, anio: m.anio, regimen: m.regimen, estado: m.info ?? (m.chk ? 'con clases' : 'no elegible') })),
           clases: clases.map(({ claseId: _id, btnAlta: _b, ...c }) => c),
+          aviso: UNTRUSTED_NOTE,
         };
       })),
   );
@@ -180,7 +183,7 @@ export function registerPiaTools(
         const ventana = (await ventanas(avisos)).find((v) => v.tipo === 'pack' && v.abierta && v.link);
         if (!ventana?.link) throw new ErrorDeUso('No hay una ventana de inscripción a packs abierta ahora (mirá uade_enrollment_windows).');
         const r = await conVentana(async () => buscarPacks(await pagina(), ventana.link!, { turno: shift, anio: year }));
-        return { ventana: ventana.nombre, ...r, nota: 'Nada se agregó al carrito. La ventana de PIA queda abierta.' };
+        return { ventana: ventana.nombre, ...r, nota: 'Nada se agregó al carrito. La ventana de PIA queda abierta.', aviso: UNTRUSTED_NOTE };
       })),
   );
 
@@ -189,7 +192,7 @@ export function registerPiaTools(
     {
       title: 'Simulate which subjects would be recognized in another degree',
       description:
-        'For a student thinking of switching degree (or plan): runs UADE\'s own "Simulación de Equivalencias" (WebCampus › Académico › Consultas, a PIA page) in a visible browser window and returns, per year of the destination plan, each subject with its status: reconocida (recognized with what the student already passed), pendiente (there is an origin subject, not passed yet; condicion carries PIA\'s own text, APROBADA / NO APROBADA / empty) or sin_equivalencia (would have to be taken), plus totals. The site asks for a secure sign-in in a small Microsoft window that the student completes when asked; this server never sees it. Always the signed-in student\'s own record. When avisoDePia is not null (e.g. the equivalences between those two plans are being updated), lead with it: the table may be incomplete. It is a simulation with the equivalences in force today, not a resolution, and it starts no procedure: say so, and pass on the aviso text.',
+        'For a student thinking of switching degree (or plan): runs UADE\'s own "Simulación de Equivalencias" (WebCampus › Académico › Consultas, a PIA page) in a visible browser window and returns, per year of the destination plan, each subject with its status: reconocida (recognized with what the student already passed), pendiente (there is an origin subject, not passed yet; condicion carries PIA\'s own text, APROBADA / NO APROBADA / empty) or sin_equivalencia (would have to be taken), plus totals. The site asks for a secure sign-in in a small Microsoft window that the student completes when asked; this server never sees it. Always the signed-in student\'s own record. When avisoDePia is not null (e.g. the equivalences between those two plans are being updated), lead with it: the table may be incomplete. It is a simulation with the equivalences in force today, not a resolution, and it starts no procedure: say so, and pass on the cartelDePia text (the notice PIA shows when entering: which equivalences apply and where to ask).',
       inputSchema: {
         destination: z.string().min(2).max(80).optional().describe('destination degree: part of its name (e.g. "ingeniería en informática") or its PIA code; if several match, the error lists the codes'),
         destinationPlan: z.string().regex(PLAN).optional().describe('destination plan code, instead of destination'),
@@ -205,7 +208,7 @@ export function registerPiaTools(
         const de = (e: string) => todas.filter((m) => m.estado === e);
         const nota = 'Es una simulación con las equivalencias vigentes hoy, no una resolución; no inicia ningún trámite. La ventana queda abierta.';
         const base = { origen: r.origen, destino: r.destino, totales: { materias: todas.length, reconocidas: de('reconocida').length, pendientes: de('pendiente').length, sinEquivalencia: de('sin_equivalencia').length } };
-        if (detail) return { ...base, avisoDePia: r.mensaje, anios: r.anios, aviso: r.aviso, nota };
+        if (detail) return { ...base, avisoDePia: r.mensaje, anios: r.anios, cartelDePia: r.aviso, nota, aviso: UNTRUSTED_NOTE };
         const corta = (m: (typeof todas)[number]) => `${m.codigo} ${m.materia} (${m.anio.toLowerCase()})`;
         const por = (m: (typeof todas)[number]) => (m.origen && m.origen.codigo !== m.codigo ? ` ← ${m.origen.codigo} ${m.origen.materia}` : '');
         return {
@@ -213,7 +216,7 @@ export function registerPiaTools(
           reconocidas: de('reconocida').map((m) => corta(m) + por(m)),
           pendientes: de('pendiente').map((m) => corta(m) + por(m) + (m.condicion ? ` [${m.condicion}]` : '')),
           sinEquivalencia: de('sin_equivalencia').map(corta),
-          avisoDePia: r.mensaje, aviso: r.aviso, nota,
+          avisoDePia: r.mensaje, cartelDePia: r.aviso, nota, aviso: UNTRUSTED_NOTE,
         };
       }),
   );
@@ -271,8 +274,8 @@ export function registerPiaTools(
           const link = ventana.link;
           const r = await conVentana(async () => llevarAFinalExamen(await pagina('examenes'), link, { codigo: subject, clase: classNumber }, (detalle) => confirmar(`${resumen}\n\n${detalle}`)));
           return r.pantalla === 'terminos'
-            ? { ventana: ventana.nombre, pantalla: 'La ventana quedó en "Terminos y Condiciones" de PIA (Paso 3). Nada se envió: la persona lee las condiciones, marca la tilde y aprieta Continuar si está de acuerdo; después viene "Cálculo de Aranceles" con Finalizar (o Cancelar).', avisoDePia: r.avisoPia, examen: r.clase, terminos: r.terminos }
-            : { ventana: ventana.nombre, pantalla: `La ventana quedó en "Cálculo de Aranceles" de PIA. ${pantalla}`, avisoDePia: r.avisoPia, examen: r.clase, aranceles: r.aranceles };
+            ? { ventana: ventana.nombre, pantalla: 'La ventana quedó en "Terminos y Condiciones" de PIA (Paso 3). Nada se envió: la persona lee las condiciones, marca la tilde y aprieta Continuar si está de acuerdo; después viene "Cálculo de Aranceles" con Finalizar (o Cancelar).', avisoDePia: r.avisoPia, examen: r.clase, terminos: r.terminos, aviso: UNTRUSTED_NOTE }
+            : { ventana: ventana.nombre, pantalla: `La ventana quedó en "Cálculo de Aranceles" de PIA. ${pantalla}`, avisoDePia: r.avisoPia, examen: r.clase, aranceles: r.aranceles, aviso: UNTRUSTED_NOTE };
         }
         if (!classNumber) throw new Error('Para una materia hace falta el número de clase (classNumber).');
         // Valida contra la oferta que la clase existe y arma el mismo resumen que pia_prepare_enrollment.
@@ -285,6 +288,7 @@ export function registerPiaTools(
           carrito: final.pendientes.map(({ btnBorrar: _b, ...p }) => p),
           resumenArancelario: final.aranceles,
           terminosYCondiciones: final.terminos,
+          aviso: UNTRUSTED_NOTE,
         };
       })),
   );
