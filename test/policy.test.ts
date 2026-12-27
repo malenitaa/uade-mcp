@@ -121,3 +121,34 @@ describe('registro de npm: una sola URL y un GET pelado', () => {
     expect(Date.now() - t0).toBeLessThan(1000);
   });
 });
+
+describe('#125: topes generales del cliente HTTP', () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+  // Cada pedido redirige al siguiente (/0 → /1 → …) hasta `saltos` veces; después contesta 200.
+  const cadena = (saltos: number) => {
+    const pedidos: { url: string; signal: AbortSignal | null }[] = [];
+    vi.stubGlobal('fetch', async (input: URL, init: RequestInit) => {
+      pedidos.push({ url: new URL(input).pathname, signal: init.signal ?? null });
+      const n = Number(new URL(input).pathname.slice(1));
+      return n < saltos ? new Response(null, { status: 302, headers: { location: `/${n + 1}` } }) : new Response('llegó');
+    });
+    return pedidos;
+  };
+
+  it('sigue cinco redirecciones; la sexta da "demasiadas redirecciones" y no se pide', async () => {
+    const cinco = cadena(5);
+    expect((await safeFetch('https://www.uade.edu.ar/0')).text()).toBe('llegó');
+    expect(cinco.map((p) => p.url)).toEqual(['/0', '/1', '/2', '/3', '/4', '/5']);
+    const seis = cadena(6);
+    await expect(safeFetch('https://www.uade.edu.ar/0')).rejects.toThrow(new PolicyError('demasiadas redirecciones'));
+    expect(seis.map((p) => p.url)).toEqual(['/0', '/1', '/2', '/3', '/4', '/5']);
+  });
+
+  it('cada salto sale con un corte de 20 s (se mira el valor pedido, sin esperar)', async () => {
+    const corte = vi.spyOn(AbortSignal, 'timeout');
+    const pedidos = cadena(2);
+    await safeFetch('https://www.uade.edu.ar/0');
+    expect(corte.mock.calls).toEqual([[20_000], [20_000], [20_000]]);
+    expect(pedidos.map((p) => p.signal)).toEqual(corte.mock.results.map((r) => r.value));
+  });
+});

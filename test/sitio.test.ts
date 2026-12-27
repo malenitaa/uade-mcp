@@ -76,6 +76,49 @@ describe('sitio oficial: red', () => {
     expect(p.imagenes).toHaveLength(2);
   });
 
+  // Red simulada: `redirige` dice a dónde manda cada dirección; el resto contesta una página o un PDF.
+  const red = async (redirige: Record<string, string>, html = PAGINA) => {
+    const { pdfMinimo } = await import('./pdf-minimo.js');
+    const pedidos: string[] = [];
+    vi.stubGlobal('fetch', async (input: URL) => {
+      const url = String(input);
+      pedidos.push(url);
+      if (redirige[url]) return new Response(null, { status: 302, headers: { location: redirige[url]! } });
+      return /\.pdf$/.test(new URL(url).pathname)
+        ? new Response(pdfMinimo('BT /F1 12 Tf 20 100 Td (TEXTO DEL PDF) Tj ET'), { headers: { 'content-type': 'application/pdf' } })
+        : new Response(html.replace('Renovación 2027', new URL(url).host === 'www.uade.edu.ar' ? 'Renovación 2027' : 'TEXTO DE OTRO HOST'), { headers: { 'content-type': 'text/html' } });
+    });
+    return pedidos;
+  };
+  const SIN_PDFS = PAGINA.replace(/<a [^>]*>[^<]*<\/a>/g, '');
+
+  it('una página que redirige a otro host de los que el MCP lee: error con la dirección final, y su contenido no sale', async () => {
+    await red({ 'https://www.uade.edu.ar/becas/': 'https://www.webcampus.uade.edu.ar/Becas.aspx' }, SIN_PDFS);
+    const error = await new Sitio().pagina('/becas/').catch((e: Error) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toContain('https://www.webcampus.uade.edu.ar/Becas.aspx');
+    expect((error as Error).message).not.toContain('TEXTO DE OTRO HOST');
+  });
+
+  it('una redirección dentro del sitio se sigue leyendo', async () => {
+    const pedidos = await red({ 'https://www.uade.edu.ar/becas/': '/informacion-para/ingresantes/becas/' }, SIN_PDFS);
+    const p = await new Sitio().pagina('/becas/');
+    expect(pedidos).toEqual(['https://www.uade.edu.ar/becas/', 'https://www.uade.edu.ar/informacion-para/ingresantes/becas/']);
+    expect(p.url).toBe('https://www.uade.edu.ar/informacion-para/ingresantes/becas/');
+    expect(p.texto).toContain('Renovación 2027');
+  });
+
+  it('un PDF que redirige a otro host no se lee: queda su link; uno que redirige dentro del sitio o a dre, sí', async () => {
+    await red({
+      'https://www.uade.edu.ar/media/abc/guia-becas.pdf': 'https://www.webcampus.uade.edu.ar/otro.pdf',
+      'https://dre.uade.edu.ar/guiabecas2027.pdf': 'https://www.uade.edu.ar/media/def/guia-nueva.pdf',
+    });
+    const p = await new Sitio().pagina('/becas/');
+    expect(p.texto).toContain('[Documento: guia-becas.pdf] (no se pudo leer: https://www.uade.edu.ar/media/abc/guia-becas.pdf)');
+    expect(p.texto).toContain('[Documento: guiabecas2027.pdf] TEXTO DEL PDF');
+    expect(p.texto.match(/TEXTO DEL PDF/g)).toHaveLength(1);
+  });
+
   it('la política deja leer www.uade.edu.ar pero no sus páginas de pagos', () => {
     expect(assertAllowed('https://www.uade.edu.ar/uade-faqs/').host).toBe('www.uade.edu.ar');
     expect(() => assertAllowed('https://www.uade.edu.ar/informacion-para/ingresantes/modalidades-de-pago/')).toThrow(PolicyError);

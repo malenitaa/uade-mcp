@@ -2,7 +2,7 @@
 // sintéticas y anota cada POST. Lo que importa: pide confirmación antes de escribir, con las
 // condiciones de la clase; llega a la pantalla final; y jamás manda btnFinalizar ni marca los términos.
 import { createServer, type Server } from 'node:http';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type BrowserContext } from 'playwright-core';
 import { elegirNavegador } from '../src/net/browser.js';
@@ -108,10 +108,22 @@ describe('el código nunca aprieta Finalizar ni marca los términos', () => {
     expect(src).not.toMatch(/\.(check|click|fill|press)\([^)]*terminos/i);
   });
   it('CONTROLES.finalizar solo se usa en el parser, para saber si el botón está', () => {
-    const archivos = ['src/sources/pia/index.ts', 'src/sources/pia/alta.ts', 'src/sources/pia/navegador.ts', 'src/sources/pia/navegador-examen.ts', 'src/tools/pia.ts', 'src/auth/login.ts'];
-    for (const f of archivos) expect(readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'), f).not.toMatch(/CONTROLES\.finalizar|btnFinalizar/);
-    const parse = readFileSync(new URL('../src/sources/pia/parse.ts', import.meta.url), 'utf8');
+    // Todos los .ts de src/: un archivo nuevo queda cubierto sin tocar ninguna lista.
+    const src = new URL('../src/', import.meta.url);
+    const archivos = (readdirSync(src, { recursive: true }) as string[]).filter((f) => f.endsWith('.ts')).map((f) => f.replaceAll('\\', '/'));
+    expect(archivos).toEqual(expect.arrayContaining(['sources/pia/packs.ts', 'sources/pia/equivalencias.ts', 'sources/pia/navegador.ts', 'tools/pia.ts', 'auth/login.ts']));
+    for (const f of archivos) {
+      if (f === 'sources/pia/parse.ts') continue;
+      const codigo = readFileSync(new URL(f, src), 'utf8');
+      expect(codigo, f).not.toMatch(/CONTROLES\.finalizar|btnFinalizar/);
+      // A la tilde de los términos solo se la espera (navegador.ts); nadie la marca.
+      for (const u of codigo.match(/CONTROLES\.terminos[^\n]*/g) ?? []) expect(u, f).toMatch(/\.waitFor\(/);
+      expect(codigo, f).not.toMatch(/\.(check|click|fill|press)\([^)]*terminos/i);
+    }
+    const parse = readFileSync(new URL('sources/pia/parse.ts', src), 'utf8');
     expect(parse.match(/CONTROLES\.finalizar/g)?.length).toBe(1);
     expect(parse).toMatch(/puedeFinalizar: \$\(`input\[name="\$\{CONTROLES\.finalizar\}"\]`\)\.length > 0/);
+    // El parser nombra el botón para definirlo y para preguntar si está, nada más.
+    for (const l of parse.split('\n').filter((x) => /btnFinalizar|CONTROLES\.finalizar/.test(x))) expect(l, l).toMatch(/^\s*finalizar: `\$\{PREFIJO\}btnFinalizar`,$|\.length > 0\b/);
   });
 });
