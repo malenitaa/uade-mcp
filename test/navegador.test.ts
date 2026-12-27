@@ -146,3 +146,15 @@ describe('uade_login sin navegador', () => {
     expect((await tool({})).content[0]!.text).toContain('Preguntale a la persona');
   });
 });
+
+// Los recorridos de PIA y de Teams en un navegador van con describe.skipIf(!navegador): en una compu
+// sin navegador se saltean. En CI eso dejaría sin probar que nadie aprieta Finalizar, sin que nada falle.
+describe('#125: en CI tiene que haber un navegador', () => {
+  it('con CI definida, elegirNavegador() encuentra uno; sin CI, no se exige', () => {
+    if (!process.env.CI) return;
+    expect(
+      elegirNavegador(),
+      'CI no tiene ningún navegador que el MCP pueda usar: los recorridos de PIA y de Teams (describe.skipIf) se estarían salteando sin fallar. Instalá Chrome en el runner o indicá uno con UADE_MCP_BROWSER.',
+    ).not.toBeNull();
+  });
+});

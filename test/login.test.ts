@@ -1,7 +1,7 @@
 // Renovación automática de sesión y la tool uade_login (con login simulado: no abre navegadores).
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { setRenovador, SessionExpiredError } from '../src/net/session.js';
+import { olvidarRenovacionFallida, setRenovador, SessionExpiredError } from '../src/net/session.js';
 import { WebCampusClient, type SessionStore } from '../src/sources/webcampus/client.js';
 import { registerLoginTools } from '../src/tools/login.js';
 
@@ -31,6 +31,23 @@ describe('renovación automática', () => {
     setRenovador(renovador);
     await expect(new WebCampusClient(store()).get('/HomeWC.aspx')).rejects.toThrow(SessionExpiredError);
     expect(renovador).toHaveBeenCalledTimes(1);
+  });
+
+  it('si la renovación dice que alcanzó y la sesión sigue vencida: una renovación, un reintento y sesión vencida', async () => {
+    olvidarRenovacionFallida(); // el test de arriba deja el recuerdo de dos minutos, y con él no se llega a renovar
+    // WebCampus manda al login con cualquier cookie: la renovación "funcionó" y no arregló nada.
+    const pedidos: string[] = [];
+    vi.stubGlobal('fetch', async (input: URL) => {
+      pedidos.push(new URL(input).pathname);
+      return new URL(input).pathname === '/Login.aspx' ? new Response('<html>login</html>') : new Response(null, { status: 302, headers: { location: '/Login.aspx' } });
+    });
+    const s = store();
+    s.cookie = 'sessionuade=vencida';
+    const renovador = vi.fn(async () => { s.cookie = 'sessionuade=tampoco'; return true; });
+    setRenovador(renovador);
+    await expect(new WebCampusClient(s).get('/HomeWC.aspx')).rejects.toThrow(SessionExpiredError);
+    expect(renovador).toHaveBeenCalledTimes(1);
+    expect(pedidos).toEqual(['/HomeWC.aspx', '/Login.aspx', '/HomeWC.aspx', '/Login.aspx']);
   });
 });
 

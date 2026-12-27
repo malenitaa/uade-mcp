@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { Calendario, NO_SE_PUDO_LEER, TEXTO_ILEGIBLE } from '../src/sources/calendario/index.js';
+import { Calendario, leerPdf, NO_SE_PUDO_LEER, TEXTO_ILEGIBLE } from '../src/sources/calendario/index.js';
 import { fragmentos } from '../src/sources/docs/fragmentos.js';
 import { registerCalendarioTools } from '../src/tools/calendario.js';
 
@@ -11,6 +11,14 @@ const fx = (p: string) => new Uint8Array(readFileSync(new URL(`./fixtures/calend
 afterEach(() => vi.unstubAllGlobals());
 // La copia local cifrada no se usa en estos tests.
 vi.mock('../src/cache/cache.js', () => ({ TTL: { semana: 1 }, cache: { get: async (_k: string, _ttl: number, fn: () => Promise<unknown>) => ({ value: await fn(), actualizado: '2026-11-03T00:00' }) } }));
+
+describe('#125: tope de páginas por PDF', () => {
+  it('un PDF de 80 páginas se lee y uno de 81 se rechaza', async () => {
+    const { pdfDePaginas } = await import('./pdf-minimo.js');
+    expect(await leerPdf(pdfDePaginas(80))).toEqual({ texto: '', links: [] });
+    await expect(leerPdf(pdfDePaginas(81))).rejects.toThrow('El PDF tiene 81 páginas; el tope es 80.');
+  });
+});
 
 describe('Calendario.documentos', () => {
   it('el PDF ilegible del índice vuelve con imágenes y se siguen sus links', async () => {

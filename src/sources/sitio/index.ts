@@ -15,6 +15,8 @@ export const SITIO = 'https://www.uade.edu.ar';
 const MAX_DOCUMENTOS = 3;
 const MAX_RESULTADOS = 8;
 const PDF_PERMITIDO = /^https:\/\/(www\.uade\.edu\.ar|(www\.)?dre\.uade\.edu\.ar)\/.+\.pdf$/i;
+// Dónde puede terminar un PDF después de sus redirecciones: los mismos hosts que PDF_PERMITIDO.
+const ORIGEN_PDF = /^https:\/\/(www\.uade\.edu\.ar|(www\.)?dre\.uade\.edu\.ar)$/i;
 
 const sinTildes = (s: string): string => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const limpio = (s: string): string => s.replace(/\s+/g, ' ').trim();
@@ -99,6 +101,8 @@ export class Sitio {
   async pagina(entrada: string): Promise<PaginaSitio> {
     const pagina = pathDelSitio(entrada);
     const res = await safeFetch(`${SITIO}${pagina}`);
+    // Una redirección puede terminar en otro host de los que el MCP lee: eso ya no es el sitio público.
+    if (res.url.origin !== SITIO) throw new ErrorDeUso(`${pagina} no está en www.uade.edu.ar: redirige a ${res.url.href}, que esta tool no lee. Abrí esa dirección en el navegador.`);
     if (res.status >= 400) throw new ErrorDeUso(`www.uade.edu.ar respondió ${res.status} para ${pagina}. Buscá la página con query.`);
     const p = textoSitio(res.text(), pagina);
     let texto = p.texto;
@@ -106,7 +110,9 @@ export class Sitio {
     for (const doc of p.documentos) {
       const nombre = decodeURIComponent(doc.split('/').pop()!);
       try {
-        const bytes = (await safeFetch(doc)).body;
+        const pdf = await safeFetch(doc);
+        if (!ORIGEN_PDF.test(pdf.url.origin)) throw new Error('el PDF redirige fuera del sitio');
+        const bytes = pdf.body;
         const d = await textoOImagenes((await leerPdf(bytes)).texto, bytes);
         texto += `\n\n[Documento: ${nombre}] ${d.texto}`;
         if (d.imagenes?.length) imagenes = [...(imagenes ?? []), ...d.imagenes];

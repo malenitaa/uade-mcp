@@ -6,7 +6,7 @@ import { SessionClient, SessionExpiredError } from '../src/net/session.js';
 import { SharePointClient } from '../src/sources/sharepoint/index.js';
 import { parseDocentes } from '../src/sources/webcampus/parse.js';
 import { untrusted, UNTRUSTED_NOTE } from '../src/untrusted.js';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { TEAMS_HOST } from '../src/sources/teams/index.js';
 import { PageChangedError } from '../src/sources/webcampus/parse.js';
@@ -144,6 +144,30 @@ describe('auditoría', () => {
       expect(lanzamientos, f).toBeGreaterThan(0);
       expect(src.match(/ignoreDefaultArgs: SIN_LLAVERO_FALSO/g)?.length ?? 0, f).toBe(lanzamientos);
     }
+  });
+});
+
+describe('#125: el login nunca completa ni lee un campo de contraseña', () => {
+  // Lectura estática de src/auth/: la clave y el MFA los escribe la persona en la página de Microsoft.
+  const carpeta = new URL('../src/auth/', import.meta.url);
+  const archivos = (readdirSync(carpeta, { recursive: true }) as string[]).filter((f) => f.endsWith('.ts'));
+  // Sin comentarios, y sin las dos cosas que se llaman "password" y no son un campo: los métodos del
+  // llavero (que guarda cookies) y el argumento de Chromium que el login justamente saca.
+  const codigo = (f: string) => readFileSync(new URL(f, carpeta), 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1')
+    .replace(/\b(get|set|delete)Password\(/g, 'LLAVERO(').replaceAll('--password-store=basic', '');
+
+  it('hay archivos para mirar', () => expect(archivos).toContain('login.ts'));
+  it.each(archivos)('%s no escribe en ningún campo ni en el teclado', (f) => {
+    expect(codigo(f)).not.toMatch(/\.(fill|type|press|pressSequentially|insertText|selectOption|setInputFiles)\(|\.keyboard\b/);
+  });
+  it.each(archivos)('%s no lee el valor de ningún campo ni lo que la página manda', (f) => {
+    expect(codigo(f)).not.toMatch(/\.(inputValue|evaluate\w*|\$eval|\$\$eval|postData\w*|route)\(|\.on\(\s*['"`]request/);
+  });
+  it.each(archivos)('%s no nombra un campo de contraseña', (f) => {
+    expect(codigo(f)).not.toMatch(/passw|pwd|i0118/i);
+    // "clave" y "contraseña" sí aparecen, en mensajes para la persona: nunca en un selector.
+    for (const l of codigo(f).split('\n').filter((x) => /contrase|clave/i.test(x))) expect(l, l).not.toMatch(/locator\(|getBy\w+\(|\.click\(|waitForSelector\(|\$\(/);
   });
 });
 
