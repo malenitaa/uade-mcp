@@ -46,20 +46,21 @@ export function registerPlanUadeTools(
           // Sin la copia local: la simulación es de este momento y las notas tienen que ser las mismas que ve PIA.
           const propio = await wc.historial(plan);
           const sim = await conVentana(() => simular({ destino: destination, planDestino: destinationPlan, planOrigen: propio.plan }));
-          const { materias, conEquivalente, sinEquivalencia, aprobadasQueNoCuentan } = enOtroPlan(propio.materias, sim.anios.flatMap((a) => a.materias));
-          const link = buildImportLink({ materias, promedio: null, plan: sim.destino.plan.split(' ')[0]! }, faculty);
+          const { materias, posiblesOptativas, faltaAprobarLaDeOrigen, sinEquivalencia, aprobadasQueNoCuentan } = enOtroPlan(propio.materias, sim.anios.flatMap((a) => a.materias));
+          const linkCon = (ms: typeof materias) => buildImportLink({ materias: ms, promedio: null, plan: sim.destino.plan.split(' ')[0]! }, faculty);
+          const link = linkCon([...materias, ...posiblesOptativas]);
           const abierto = abrir && await open(link.url).then(() => true, () => false);
-          const { aprobadas, conNota, finalesPendientes, cursando } = link.resumen;
+          const { aprobadas, conNota, finalesPendientes, cursando } = linkCon(materias).resumen; // sin las posibles optativas
           return {
             origen: sim.origen, destino: sim.destino,
             incluye: { aprobadas, conNota, finalesPendientes, cursando },
-            sinMarcar: { conEquivalente, sinEquivalencia },
+            sinMarcar: { faltaAprobarLaDeOrigen, sinEquivalencia },
             aprobadasQueNoCuentan,
             ...(abierto
               ? { abierto: 'Se abrió Plan UADE en tu navegador: revisá lo que va a cambiar y tocá Aceptar.' }
               : { abrir: 'Abrí este link en tu navegador (Plan UADE te muestra qué cambia y pide confirmación).', link: link.url }),
             avisoDePia: sim.mensaje, cartelDePia: sim.aviso,
-            nota: 'Es una simulación con las equivalencias vigentes hoy, no una resolución; no inicia ningún trámite. Si alguna de aprobadasQueNoCuentan vale como optativa lo decide UADE.',
+            nota: 'Es una simulación con las equivalencias vigentes hoy, no una resolución; no inicia ningún trámite. Las de aprobadasQueNoCuentan van en el link como posibles optativas y Plan UADE las muestra aparte antes de aceptar; si valen como optativas lo decide UADE.',
             aviso: UNTRUSTED_NOTE,
           };
         }

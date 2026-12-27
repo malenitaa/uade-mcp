@@ -27,6 +27,7 @@ const HISTORIAL = [
   cursada('9.9.105', 'sin_cursar'),
   cursada('9.9.106', 'aprobada', { nota: 7 }), // PIA todavía no la toma
   cursada('9.9.107', 'aprobada', { nota: 8 }), // ninguna materia de destino la usa
+  cursada('9.8.209', 'aprobada', { nota: 6 }), // tampoco se usa, y su código es el de una de destino que PIA no reconoce
   cursada('9.9.108', 'sin_cursar'), // PIA ya la reconoce y el historial todavía no la muestra
 ];
 const MATERIAS = [
@@ -76,17 +77,19 @@ describe('Plan UADE con el plan de otra carrera (#209)', () => {
       { id: '9.8.203', st: 'cursando' },
       { id: '9.8.204', st: 'pending', desde: '2029-12-02' },
       { id: '9.8.208', st: 'approved', nombre: 'DESTINO 9.8.208' }, // la reconoce PIA: aprobada, sin inventar la nota
+      { id: '9.9.107', st: 'approved', nombre: 'ORIGEN 9.9.107', nota: 8 }, // posible optativa: Plan UADE decide si la ubica
     ]);
   });
 
   it('la respuesta lista lo que queda sin marcar y dice que es una simulación', async () => {
     const d = JSON.parse((await armar().llamar({ destination: 'ficticia' })).texto);
-    expect(d.sinMarcar.conEquivalente).toEqual([
+    expect(d.incluye).toEqual({ aprobadas: 4, conNota: 1, finalesPendientes: 1, cursando: 1 }); // sin contar las posibles optativas
+    expect(d.sinMarcar.faltaAprobarLaDeOrigen).toEqual([
       '9.9.105 DESTINO 9.9.105',
       '9.8.206 DESTINO 9.8.206 ← 9.9.106 ORIGEN 9.9.106 (aprobada en tu historial, PIA todavía no la reconoce)',
     ]);
     expect(d.sinMarcar.sinEquivalencia).toEqual(['9.8.209 DESTINO 9.8.209']);
-    expect(d.aprobadasQueNoCuentan).toEqual(['9.9.107 ORIGEN 9.9.107']);
+    expect(d.aprobadasQueNoCuentan).toEqual(['9.9.107 ORIGEN 9.9.107', '9.8.209 ORIGEN 9.8.209']);
     expect(d.nota).toMatch(/simulación/);
     expect(d.cartelDePia).toBe('CARTEL FICTICIO');
     expect(d.aviso).toBeTruthy();
@@ -150,6 +153,7 @@ describe('Plan UADE con el plan de otra carrera (#209)', () => {
     await t.llamar({ destinationPlan: '1621' });
     expect(decodificar(t.abrir.mock.calls[0]![0]).materias.map((m: { id: string; st: string }) => [m.id, m.st])).toEqual([
       ['9.8.201', 'approved'], ['9.9.102', 'approved'], ['9.8.204', 'pending'], ['9.8.206', 'approved'],
+      ['9.9.107', 'approved'], ['9.8.209', 'approved'], // aprobadas que la grilla no usa: posibles optativas
     ]);
   });
 });

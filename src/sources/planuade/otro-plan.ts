@@ -5,7 +5,8 @@ import type { MateriaHistorial } from '../webcampus/parse.js';
 
 export interface EnOtroPlan {
   materias: MateriaHistorial[]; // con los códigos del plan de destino, para buildImportLink
-  conEquivalente: string[]; // tienen materia de origen, pero no hay nada para marcar todavía
+  posiblesOptativas: MateriaHistorial[]; // de aprobadasQueNoCuentan: Plan UADE ubica las que estén en su listado de optativas
+  faltaAprobarLaDeOrigen: string[]; // tienen materia de origen, pero no hay nada para marcar todavía
   sinEquivalencia: string[];
   aprobadasQueNoCuentan: string[]; // aprobadas en el plan de origen que ninguna materia de destino usa
 }
@@ -15,7 +16,7 @@ const EN_CAMINO = new Set<MateriaHistorial['situacion']>(['cursando', 'final_pen
 
 export function enOtroPlan(historial: MateriaHistorial[], simuladas: MateriaSimulada[]): EnOtroPlan {
   const propias = new Map(historial.map((m) => [m.codigo, m]));
-  const r: EnOtroPlan = { materias: [], conEquivalente: [], sinEquivalencia: [], aprobadasQueNoCuentan: [] };
+  const r: EnOtroPlan = { materias: [], posiblesOptativas: [], faltaAprobarLaDeOrigen: [], sinEquivalencia: [], aprobadasQueNoCuentan: [] };
   for (const s of simuladas) {
     const propia = s.origen ? propias.get(s.origen.codigo) : undefined;
     const aprobada = !!propia && APROBADAS.has(propia.situacion);
@@ -30,12 +31,17 @@ export function enOtroPlan(historial: MateriaHistorial[], simuladas: MateriaSimu
       r.materias.push({ ...propia, ...destino });
     } else if (s.origen) {
       const por = s.origen.codigo !== s.codigo ? ` ← ${s.origen.codigo} ${s.origen.materia}` : '';
-      r.conEquivalente.push(`${s.codigo} ${s.materia}${por}${aprobada ? ' (aprobada en tu historial, PIA todavía no la reconoce)' : ''}`);
+      r.faltaAprobarLaDeOrigen.push(`${s.codigo} ${s.materia}${por}${aprobada ? ' (aprobada en tu historial, PIA todavía no la reconoce)' : ''}`);
     } else {
       r.sinEquivalencia.push(`${s.codigo} ${s.materia}`);
     }
   }
   const usadas = new Set(simuladas.map((s) => s.origen?.codigo));
-  r.aprobadasQueNoCuentan = historial.filter((m) => APROBADAS.has(m.situacion) && !usadas.has(m.codigo)).map((m) => `${m.codigo} ${m.nombre}`);
+  const sobran = historial.filter((m) => APROBADAS.has(m.situacion) && !usadas.has(m.codigo));
+  r.aprobadasQueNoCuentan = sobran.map((m) => `${m.codigo} ${m.nombre}`);
+  // Una con el código de una materia de destino no va: Plan UADE la marcaría aprobada y PIA no la reconoce.
+  const deDestino = new Set(simuladas.map((s) => s.codigo));
+  // Como equivalencia, para que el link lleve el nombre: Plan UADE lo muestra si no la ubica.
+  r.posiblesOptativas = sobran.filter((m) => !deDestino.has(m.codigo)).map((m) => ({ ...m, situacion: 'equivalencia' }));
   return r;
 }
