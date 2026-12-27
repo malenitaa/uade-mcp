@@ -55,7 +55,7 @@ export const TOOLS_SIN_PRUEBA: Readonly<Record<string, string>> = {
   pia_pack_search: 'abre una ventana visible y PIA pide usuario y clave',
   pia_equivalence_simulation: 'abre una ventana visible y el acceso seguro lo completa la persona; el recorrido se prueba contra fixtures en pia-equivalencias.test.ts',
   email_compose_draft: 'abre Outlook en el navegador',
-  planuade_import_transcript: 'arma un link; es puro y está testeado en planuade-link.test.ts',
+  planuade_import_transcript: 'arma un link; es puro y está testeado en planuade-link.test.ts y, con otro plan, en planuade-otro-plan.test.ts',
   pia_prepare_enrollment: 'puro sobre oferta y ventanas; testeado en pia.test.ts',
   pia_add_to_cart: 'escribe en el carrito de PIA en una ventana visible; el recorrido se prueba contra fixtures en pia-navegador.test.ts',
 };

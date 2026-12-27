@@ -111,7 +111,7 @@ que responda en castellano rioplatense, con fechas dd/mm/aaaa y horas de 24 h.
 | `uade_eligible_subjects` | Qué podés cursar y qué finales podés rendir, cruzando historial y correlativas del plan |
 | `webcampus_exam_schedule` | Cronograma oficial de exámenes previos (por defecto, de tus finales pendientes) |
 | `webcampus_course_program` | El programa oficial de cualquier materia (no solo las tuyas): unidades y temas, cronograma de clases (qué entra en cada parcial), cómo se aprueba y bibliografía. Por código o por nombre de una materia de tu plan; con `query` ("bibliografía", "evaluación") trae solo esas secciones |
-| `planuade_import_transcript` | Abre [Plan UADE](https://planuade.ar) con tu historial para importarlo; confirmás ahí |
+| `planuade_import_transcript` | Abre [Plan UADE](https://planuade.ar) con tu historial para importarlo; confirmás ahí. Si pensás cambiarte de carrera, decile a cuál: corre la simulación de equivalencias y carga ese plan con lo que te reconocerían, sin tocar lo que ya tenés guardado de la tuya |
 | `pia_equivalence_simulation` | Si pensás cambiarte de carrera: corre la Simulación de Equivalencias de UADE en una ventana y te dice qué materias de la otra carrera te reconocerían, cuáles dependen de una que todavía no aprobaste y cuáles tendrías que cursar (el acceso seguro lo completás vos). Es una simulación: no inicia ningún trámite |
 
 **Inscripciones**

@@ -276,6 +276,9 @@ https://planuade.ar/fain#importar=<base64url(JSON con un hash de integridad: det
 - PlanUADE lo lee, muestra *"Se van a marcar como aprobadas estas 19 materias (con nota): … ¿Aplicar?"*,
   y recién cuando tocás aplicar lo escribe en tu `localStorage`. Si después querés sincronizar, eso
   sigue siendo decisión tuya.
+- Con un plan de destino, el link lleva los códigos de ese plan: lo que reconoce la simulación de PIA va
+  aprobado con la nota de la materia de origen, y lo que se está cursando o tiene final pendiente, con ese
+  estado. PlanUADE guarda cada carrera por separado, así que no toca la actual.
 - No se suma ninguna API pública nueva ni nada que autenticar. La superficie de ataque no crece.
 
 > **Sobre `/api/sync`:** identifica solo por legajo, sin secreto, así que quien sepa un legajo puede
