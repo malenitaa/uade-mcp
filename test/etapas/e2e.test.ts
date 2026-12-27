@@ -32,6 +32,7 @@ describe('e2e: lo que el servidor anuncia', () => {
   it('se presenta con nombre e instrucciones', () => {
     expect(s.client.getServerVersion()?.name).toBe('uade-mcp');
     expect(s.client.getInstructions()).toContain('uade_login');
+    expect(s.client.getInstructions()).toMatch(/does not cover something.*never read, or ask to read, this server's source code/); // #209
   });
 
   it('tools/list: las 37 tools, cada una con descripción, esquema y anotaciones', async () => {

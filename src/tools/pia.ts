@@ -22,6 +22,7 @@ import { Pia } from '../sources/pia/index.js';
 import { WebCampus } from '../sources/webcampus/index.js';
 import { READ_ONLY, run, toArgentineDates } from './common.js';
 import { UNTRUSTED_NOTE } from '../untrusted.js';
+import { conVentana } from './turno-ventana.js';
 import { avisoDeCopia, leerVentanas } from './ventanas.js';
 import { MATERIA, PLAN } from '../codigos.js';
 
@@ -36,19 +37,6 @@ export function registerPiaTools(
   abrir: () => Promise<void> = abrirInscripciones,
   pagina: (uso?: UsoPestana) => Promise<Page> = paginaInscripciones,
 ): void {
-  // Si dos tools manejan la ventana a la vez, una puede navegar debajo de la otra (y lo que la persona
-  // confirmó puede no ser lo que hay en pantalla). Exámenes y materias tienen cada uno su pestaña, pero
-  // no se sabe si PIA acepta dos recorridos a la vez (#176). De a una.
-  let ventanaEnUso = false;
-  const conVentana = async <T>(fn: () => Promise<T>): Promise<T> => {
-    if (ventanaEnUso) throw new ErrorDeUso('Hay otra operación en curso en la ventana de inscripciones (puede estar esperando tu confirmación). Terminala o cancelala y volvé a pedirlo.');
-    ventanaEnUso = true;
-    try {
-      return await fn();
-    } finally {
-      ventanaEnUso = false;
-    }
-  };
   // Lo que una tool arma con una copia que no se pudo actualizar lo dice, con la fecha de la copia:
   // en la respuesta y también si termina en error ("no hay ninguna ventana abierta" según esa copia).
   // Va en avisoDeCopia: `aviso` queda para la marca de texto ajeno (UNTRUSTED_NOTE).

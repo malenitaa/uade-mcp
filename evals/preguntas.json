@@ -38,6 +38,12 @@
       "aceptables": [{ "tool": "pia_equivalence_simulation" }]
     },
     {
+      "id": "planuade-otra-carrera",
+      "grupo": "directas",
+      "pregunta": "Armame en planuade.ar cómo quedaría mi avance si me paso a Ingeniería en Informática.",
+      "aceptables": [{ "tool": "planuade_import_transcript" }]
+    },
+    {
       "id": "pack-anual",
       "grupo": "directas",
       "pregunta": "Este año cursé 2.º, ¿qué día me anoto al pack de 3.er año?",
