@@ -2,16 +2,16 @@
 // PowerPoint .pptx), para que el agente lo lea sin que la persona lo suba ni use la terminal.
 // Todo en memoria. Los Casos de UADE suelen venir en .doc/.xls viejos, por eso se soportan.
 import { Unzip, UnzipInflate } from 'fflate';
-import { readSheet } from 'read-excel-file/node';
 import WordExtractor from 'word-extractor';
-import { read as leerXls, utils as xlsUtils } from 'xlsx';
+import { read as leerXls, utils as xlsUtils, type WorkSheet } from 'xlsx';
 import { leerPdf } from '../calendario/index.js';
-import { assertXlsxRazonable, MAX_DESCOMPRIMIDO } from '../webcampus/previos.js';
+import { hojasDeXlsx, MAX_DESCOMPRIMIDO } from '../webcampus/previos.js';
 import { ErrorDeUso } from '../../error-de-uso.js';
 import { textoOImagenes, type PdfLegible } from './legible.js';
 import { aBase64 } from './pdf-imagenes.js';
 
 const MAX_TEXTO = 12000;
+const MAX_COLUMNAS = 16384; // las de Excel
 
 export function tipoLegible(nombre: string): boolean {
   return /\.(pdf|xlsx|xls|docx|doc|pptx|txt|csv|md)$/i.test(nombre);
@@ -56,9 +56,42 @@ function textoDeXml(xml: string, tag: 'w:t' | 'a:t'): string {
   return out.join(' ').replace(/\s+/g, ' ').trim();
 }
 
+// Un renglón por fila y una tabulación entre celdas, con el nombre de cada hoja. Se corta al llegar al
+// tope de texto: lo que sigue no se iba a mostrar.
+function textoDeHojas(hojas: Iterable<{ nombre: string; filas: Iterable<Iterable<unknown>> }>): { texto: string; recortado: boolean } {
+  let texto = '';
+  let conDatos = false;
+  for (const { nombre, filas } of hojas) {
+    texto += `${texto && '\n'}[Hoja ${nombre}]`;
+    for (const fila of filas) {
+      let sep = '\n';
+      for (const celda of fila) {
+        const t = celda == null ? '' : String(celda).slice(0, MAX_TEXTO);
+        if (t.trim()) conDatos = true;
+        texto += sep + t;
+        sep = '\t';
+        if (texto.length > MAX_TEXTO) return { texto: texto.slice(0, MAX_TEXTO), recortado: true };
+      }
+    }
+  }
+  return { texto: conDatos ? texto : '', recortado: false };
+}
+
+// Las filas de una hoja de .xls, de a una: sheet_to_csv arma solo el rango que dice la hoja.
+function* filasDeXls(hoja: WorkSheet): Generator<string[]> {
+  if (!hoja['!ref']) return;
+  const { s, e } = xlsUtils.decode_range(hoja['!ref']);
+  const ultima = Math.min(e.c, MAX_COLUMNAS - 1);
+  for (let r = s.r; r <= e.r; r++) {
+    hoja['!ref'] = xlsUtils.encode_range({ s: { r, c: s.c }, e: { r, c: ultima } });
+    yield [xlsUtils.sheet_to_csv(hoja, { FS: '\t' })];
+  }
+}
+
 export async function leerDocumento(nombre: string, bytes: Uint8Array): Promise<{ texto: string; recortado: boolean }> {
   const ext = (nombre.split('.').pop() ?? '').toLowerCase();
   let texto = '';
+  let recortado = false;
   if (ext === 'pdf') texto = (await leerPdf(bytes)).texto;
   else if (ext === 'txt' || ext === 'csv' || ext === 'md') texto = new TextDecoder().decode(bytes);
   else if (ext === 'docx') texto = partesDeZip(bytes, /^word\/document\.xml$/).map((x) => textoDeXml(x, 'w:t')).join('\n');
@@ -68,21 +101,19 @@ export async function leerDocumento(nombre: string, bytes: Uint8Array): Promise<
     // Diapositivas que son solo fotos: sin este aviso volvería "[Diapositiva 1] [Diapositiva 2]" y nada más.
     if (slides.length && !textos.some(Boolean)) throw new Error('las diapositivas no tienen texto (son solo imágenes)');
     texto = textos.map((t, i) => `[Diapositiva ${i + 1}] ${t}`).join('\n');
-  } else if (ext === 'xlsx') {
-    assertXlsxRazonable(bytes, 'El Excel');
-    const rows = await readSheet(Buffer.from(bytes));
-    texto = rows.map((r) => r.map((c) => (c == null ? '' : String(c))).join('\t')).join('\n');
+  } else if (ext === 'xlsx' || (ext === 'xls' && bytes[0] === 0x50 && bytes[1] === 0x4b)) { // "PK": es un .xlsx, diga lo que diga el nombre
+    ({ texto, recortado } = textoDeHojas(await hojasDeXlsx(bytes, 'El Excel')));
   } else if (ext === 'doc') {
     const doc = await new WordExtractor().extract(Buffer.from(bytes));
     texto = doc.getBody();
   } else if (ext === 'xls') {
     const libro = leerXls(bytes, { type: 'array' });
-    texto = libro.SheetNames.map((n) => `[Hoja ${n}]\n${xlsUtils.sheet_to_csv(libro.Sheets[n]!, { FS: '\t' })}`).join('\n');
+    ({ texto, recortado } = textoDeHojas(libro.SheetNames.map((nombre) => ({ nombre, filas: filasDeXls(libro.Sheets[nombre]!) }))));
   } else {
     throw new Error(`No puedo leer el texto de un ".${ext}". Pedí guardarlo en Descargas.`);
   }
   texto = texto.replace(/\u0000/g, '').trim();
-  return texto.length > MAX_TEXTO ? { texto: texto.slice(0, MAX_TEXTO), recortado: true } : { texto, recortado: false };
+  return texto.length > MAX_TEXTO ? { texto: texto.slice(0, MAX_TEXTO), recortado: true } : { texto, recortado };
 }
 
 // Una imagen suelta (un link o un aviso que es solo una foto) va al modelo tal cual, con el mismo
