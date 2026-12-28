@@ -22,11 +22,18 @@ async function mensajes(entry: string) {
   const { PermissionError } = await import('../src/auth/permissions.js');
   const { NavegadorFaltante } = await import('../src/net/browser.js');
   const { descripcionDescarga } = await import('../src/net/descargar-navegador.js');
+  const { TeamsLoginError } = await import('../src/sources/teams/index.js');
+  const { SHAREPOINT, SharePointClient } = await import('../src/sources/sharepoint/index.js');
+  // Con la sesión vencida, SharePoint contesta una página en vez del PDF.
+  const url = new URL('/sites/ArchivosAranceles/aranceles.pdf', SHAREPOINT);
+  vi.spyOn(SharePointClient.prototype, 'get').mockResolvedValue({ html: '', url, bytes: new Uint8Array() });
   return {
     sesion: new SessionExpiredError('WebCampus').message,
     permiso: new PermissionError('pia.carrito').message,
     navegador: new NavegadorFaltante().message,
     descarga: descripcionDescarga(),
+    teams: new TeamsLoginError().message,
+    sharepoint: await new SharePointClient().descargar(url.href).then(() => '', (e: Error) => e.message),
   };
 }
 
@@ -42,6 +49,8 @@ describe('comandos sugeridos según cómo se arrancó el MCP', () => {
     expect.soft(m.permiso.endsWith(`desde la terminal con: ${base} permitir pia.carrito`), m.permiso).toBe(true);
     expect.soft(m.navegador).toContain(`en una terminal: ${base} instalar-navegador;`);
     expect.soft(m.descarga).toContain(`Se borra con: ${base} borrar-navegador.`);
+    expect.soft(m.teams).toContain(`en una terminal: ${base} login)`);
+    expect.soft(m.sharepoint).toContain(`corré ${base} login)`);
   });
 
   it('`estado`, corrido con npx, también sugiere un comando que existe', async () => {
