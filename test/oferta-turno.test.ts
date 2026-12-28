@@ -63,6 +63,21 @@ describe('webcampus_class_offering por turno (#136)', () => {
     expect(solo.intensivos).toMatch(/PINAMAR/);
   });
 
+  // En Costa o Pinamar el intensivo se reconoce por la sede: WebCampus puede publicarlo con turno NOCHE.
+  const costaNoche = clase('16', 'NOCHE', '18:30 - 22:30', { sede: 'CAMPUS COSTA ARGENTINA' });
+
+  it('solo un intensivo de Costa a la noche: no dice que no hay a la noche y que sí hay a la noche', async () => {
+    const d = await registrar([costaNoche]).oferta('NOCHE');
+    expect(d.sinClases).toBe('No hay clases de 9.9.001 en el turno noche. Sí hay en: intensivo.');
+    expect(d.intensivos).toMatch(/CAMPUS COSTA ARGENTINA/);
+  });
+
+  it('Costa a la noche y semanal a la mañana: en "Sí hay en" va solo la semanal', async () => {
+    const d = await registrar([costaNoche, manana]).oferta('NOCHE');
+    expect(d.sinClases).toBe('No hay clases de 9.9.001 en el turno noche. Sí hay en: mañana.');
+    expect(d.intensivos).toMatch(/CAMPUS COSTA ARGENTINA/);
+  });
+
   it('sin turno pedido salen todas, intensivos incluidos, y sin avisos de más', async () => {
     const d = await registrar([noche, intensivo]).oferta();
     expect(numeros(d)).toEqual(['12', '15']);

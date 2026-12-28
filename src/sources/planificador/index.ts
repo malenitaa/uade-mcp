@@ -102,9 +102,12 @@ export function ofertaEnTurno(codigo: string, clases: ClaseOfertada[], turno?: s
     return c.turno.toLowerCase() + (hora ? ` (${hora.toLowerCase()})` : '');
   };
   const intensivos = clases.filter(esIntensivo);
+  // Los intensivos van en su propia frase: nombrar acá su turno ("noche", en Costa) contradiría el "no hay".
+  const semanales = clases.filter((c) => !esIntensivo(c));
+  const turnos = semanales.length ? [...new Set(semanales.map(nombreDelTurno))] : ['intensivo'];
   return {
     clases: enTurno,
-    ...(!enTurno.length && { sinClases: `No hay clases de ${codigo} en el turno ${turno.toLowerCase()}. Sí hay en: ${[...new Set(clases.map(nombreDelTurno))].join(', ')}.` }),
+    ...(!enTurno.length && { sinClases: `No hay clases de ${codigo} en el turno ${turno.toLowerCase()}. Sí hay en: ${turnos.join(', ')}.` }),
     ...(intensivos.length && { intensivos: `También se dicta como intensivo de verano en ${[...new Set(intensivos.map((c) => c.sede))].join(', ')}: para ver esas clases, pedí la materia sin turno.` }),
   };
 }
