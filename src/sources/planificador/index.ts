@@ -29,7 +29,8 @@ export interface Resultado {
   truncado: boolean;
   // Materias sin ninguna clase que pase los filtros (no entran en las combinaciones).
   sinClases: string[];
-  // Cuando no hay ninguna combinación completa: pares de materias cuyas clases chocan siempre.
+  // Cuando no hay ninguna combinación completa: pares de materias cuyas clases chocan siempre o, si
+  // de a dos entran todas, una frase que lo dice y con qué se destraba.
   conflictos: string[];
 }
 
@@ -132,9 +133,32 @@ function evaluar(clases: ClaseOfertada[]): Omit<Combinacion, 'clases'> {
   return { diasDeCursada, sedes, horasHueco, puntaje };
 }
 
+// ¿Hay al menos una semana con una clase de cada grupo? Corta en la primera; null si llegó al tope sin saberlo.
+function hayAlguna(grupos: ClaseOfertada[][]): boolean | null {
+  let exploradas = 0;
+  const actual: ClaseOfertada[] = [];
+  const rec = (i: number): boolean => i === grupos.length || grupos[i]!.some((c) => {
+    if (++exploradas > MAX_COMBINACIONES_EXPLORADAS || actual.some((x) => solapan(x, c))) return false;
+    actual.push(c);
+    const entra = rec(i + 1);
+    actual.pop();
+    return entra;
+  });
+  return rec(0) || (exploradas > MAX_COMBINACIONES_EXPLORADAS ? null : false);
+}
+
+// Las materias entran de a dos pero no todas juntas: qué se puede sacar para que el resto entre.
+function porQueNoHaySemana(grupos: ClaseOfertada[][], sinFiltrar: ClaseOfertada[][]): string {
+  const sinCadaUna = grupos.map((g) => ({ g, entran: hayAlguna(grupos.filter((x) => x !== g)) }));
+  const sobran = sinCadaUna.filter((x) => x.entran).map((x) => nombre(x.g[0]!)).sort();
+  return `No hay ninguna semana posible con las ${grupos.length} materias juntas, aunque de a dos entran.` +
+    (sobran.length ? ` Entran las demás si sacás una de estas: ${sobran.join(', ')}.` : sinCadaUna.every((x) => x.entran === false) ? ' No alcanza con sacar una sola.' : '') +
+    (hayAlguna(sinFiltrar) ? ' Sin los filtros que pediste entran todas.' : '');
+}
+
 const nombre = (c: ClaseOfertada): string => `${c.materia} (${c.codigo})`;
 
-export function planificar(oferta: Map<string, ClaseOfertada[]>, filtros: Filtros = {}, maximo = 5): Resultado {
+export function planificar(oferta: Map<string, ClaseOfertada[]>, filtros: Filtros = {}, maximo = 5, tope = MAX_COMBINACIONES_EXPLORADAS): Resultado {
   if (oferta.size > MAX_MATERIAS) throw new Error(`Como máximo ${MAX_MATERIAS} materias (es el tope de PIA).`);
   const sinClases: string[] = [];
   const grupos: ClaseOfertada[][] = [];
@@ -162,7 +186,7 @@ export function planificar(oferta: Map<string, ClaseOfertada[]>, filtros: Filtro
       return;
     }
     for (const c of grupos[i]!) {
-      if (++exploradas > MAX_COMBINACIONES_EXPLORADAS) { truncado = true; return; }
+      if (++exploradas > tope) { truncado = true; return; }
       if (actual.some((x) => solapan(x, c))) continue;
       actual.push(c);
       rec(i + 1);
@@ -179,6 +203,9 @@ export function planificar(oferta: Map<string, ClaseOfertada[]>, filtros: Filtro
         const compatibles = grupos[i]!.some((a) => grupos[j]!.some((b) => !solapan(a, b)));
         if (!compatibles) conflictos.push(`${nombre(grupos[i]![0]!)} y ${nombre(grupos[j]![0]!)} chocan en todas sus clases`);
       }
+    }
+    if (!conflictos.length && !truncado) {
+      conflictos.push(porQueNoHaySemana(grupos, [...oferta.values()].map((cs) => cs.filter((c) => pasaFiltros(c, {})))));
     }
   }
   return { combinaciones: combinaciones.slice(0, maximo), exploradas, truncado, sinClases, conflictos };

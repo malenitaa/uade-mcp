@@ -9,6 +9,7 @@ import type { Page } from 'playwright-core';
 import { ConfirmationError } from '../../auth/confirm.js';
 import { ErrorDeUso } from '../../error-de-uso.js';
 import { PIA } from '../inscripciones/index.js';
+import { PageChangedError } from '../webcampus/parse.js';
 import { CONTROLES, parseFinalizar, type Finalizar } from './parse.js';
 
 export interface PedidoCarrito {
@@ -26,6 +27,22 @@ const campo = (name: string) => `input[name="${name}"]`;
 export const exacto = (texto: string) => new RegExp(`^\\s*${texto.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`);
 const norm = (s: string): string => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().trim();
 const limpio = (s: string): string => s.replace(/\s+/g, ' ').trim();
+
+// Lo que sigue desde que se aprieta "Agregar al carrito". Si algo falla ahí, no se sabe si PIA llegó a
+// agregarlo: el error lo dice, en vez de mostrar el registro interno de Playwright. No se reintenta.
+export async function desdeElAlta<T>(que: string, pasos: () => Promise<T>): Promise<T> {
+  try {
+    return await pasos();
+  } catch (err) {
+    const aviso = `PIA falló al apretar "Agregar al carrito" o enseguida después: ${que} puede haber quedado en el carrito. No se inscribió nada. Antes de volver a pedirlo, revisá el carrito en la ventana de PIA: si está ahí, seguí desde esa ventana o borralo.`;
+    // Una pantalla que cambió conserva su tipo: la respuesta trae también el texto de la página.
+    if (err instanceof PageChangedError) {
+      err.message = `${aviso} ${err.message}`;
+      throw err;
+    }
+    throw new ErrorDeUso(aviso);
+  }
+}
 
 export async function llevarAFinalizar(page: Page, link: string, pedido: PedidoCarrito, confirmar: Confirmar, origen = PIA): Promise<Finalizar> {
   const u = new URL(link);
@@ -72,23 +89,25 @@ export async function llevarAFinalizar(page: Page, link: string, pedido: PedidoC
   ].filter(Boolean).join('\n');
   if (!(await confirmar(resumen))) throw new ConfirmationError('No confirmaste. No se agregó nada al carrito.');
 
-  // 6. Alta al carrito. Si PIA pide aceptar las condiciones (ya mostradas y confirmadas), se acepta.
-  const aceptarDialogo = (d: { accept(): Promise<void> }) => { void d.accept(); };
-  page.on('dialog', aceptarDialogo);
-  try {
-    await alta.click({ timeout: PASO_MS });
-    const aceptar = page.locator('.ui-dialog:visible button, [role=dialog] button, .modal.in button, .modal.show button').filter({ hasText: /aceptar|confirmar|^s[ií]$/i }).first();
-    await aceptar.click({ timeout: 3_000 }).catch(() => undefined);
-    const confirmarCarrito = page.locator(campo(CONTROLES.confirmarCarrito)).first();
-    await confirmarCarrito.waitFor({ state: 'visible', timeout: PASO_MS });
-    await confirmarCarrito.click({ timeout: PASO_MS });
-  } finally {
-    page.off('dialog', aceptarDialogo);
-  }
+  return desdeElAlta(`la clase ${pedido.clase} de ${pedido.codigo}`, async () => {
+    // 6. Alta al carrito. Si PIA pide aceptar las condiciones (ya mostradas y confirmadas), se acepta.
+    const aceptarDialogo = (d: { accept(): Promise<void> }) => { void d.accept(); };
+    page.on('dialog', aceptarDialogo);
+    try {
+      await alta.click({ timeout: PASO_MS });
+      const aceptar = page.locator('.ui-dialog:visible button, [role=dialog] button, .modal.in button, .modal.show button').filter({ hasText: /aceptar|confirmar|^s[ií]$/i }).first();
+      await aceptar.click({ timeout: 3_000 }).catch(() => undefined);
+      const confirmarCarrito = page.locator(campo(CONTROLES.confirmarCarrito)).first();
+      await confirmarCarrito.waitFor({ state: 'visible', timeout: PASO_MS });
+      await confirmarCarrito.click({ timeout: PASO_MS });
+    } finally {
+      page.off('dialog', aceptarDialogo);
+    }
 
-  // 7. Pantalla final: se lee y se deja a la persona ahí. Nada más se toca.
-  await page.waitForURL((x) => x.origin === origen && /InscripcionFinalizar\.aspx/i.test(x.pathname), { timeout: PASO_MS });
-  await page.locator(campo(CONTROLES.terminos)).waitFor({ timeout: PASO_MS });
-  await page.bringToFront().catch(() => undefined);
-  return parseFinalizar(await page.content());
+    // 7. Pantalla final: se lee y se deja a la persona ahí. Nada más se toca.
+    await page.waitForURL((x) => x.origin === origen && /InscripcionFinalizar\.aspx/i.test(x.pathname), { timeout: PASO_MS });
+    await page.locator(campo(CONTROLES.terminos)).waitFor({ timeout: PASO_MS });
+    await page.bringToFront().catch(() => undefined);
+    return parseFinalizar(await page.content());
+  });
 }
