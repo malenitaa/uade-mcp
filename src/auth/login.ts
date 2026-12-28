@@ -68,12 +68,20 @@ export function mensajeVentana(navegador: string): string {
   ].join('\n');
 }
 
-// Una sola renovación a la vez: si varias tools vencen juntas, comparten el mismo intento.
-let enCurso: Promise<Resultado> | null = null;
+// El resultado llega cuando la persona termina; `abierta`, apenas se abre la ventana (si no se abre, nunca).
+export interface Inicio extends Promise<Resultado> {
+  abierta?: Promise<void>;
+}
 
-export function iniciarSesion(op: Opciones): Promise<Resultado> {
+// Una sola renovación a la vez: si varias tools vencen juntas, comparten el mismo intento.
+let enCurso: Inicio | null = null;
+
+export function iniciarSesion(op: Opciones): Inicio {
   if (!enCurso) {
-    enCurso = correr(op).then((r) => { if (r.ok) olvidarRenovacionFallida(); return r; }).finally(() => { enCurso = null; });
+    let avisarAbierta!: () => void;
+    const abierta = new Promise<void>((res) => { avisarAbierta = res; });
+    const fin = correr(op, avisarAbierta).then((r) => { if (r.ok) olvidarRenovacionFallida(); return r; }).finally(() => { enCurso = null; });
+    enCurso = Object.assign(fin, { abierta });
   }
   return enCurso;
 }
@@ -127,7 +135,7 @@ export async function paginaInscripciones(uso: UsoPestana = 'general'): Promise<
   return page;
 }
 
-async function correr(op: Opciones): Promise<Resultado> {
+async function correr(op: Opciones, avisarAbierta: () => void): Promise<Resultado> {
   const log = op.log ?? (() => {});
   if (!op.interactivo && !browserProfileExists()) return { ok: false, guardadas: [], motivo: 'todavía no iniciaste sesión nunca' };
   // Chrome/Edge/Brave instalado o el Chromium propio del MCP; sin ninguno, NavegadorFaltante dice cómo descargarlo.
@@ -141,6 +149,7 @@ async function correr(op: Opciones): Promise<Resultado> {
   }));
   const guardadas: string[] = [];
   const page = propia ? (ctx.pages()[0] ?? (await ctx.newPage())) : await ctx.newPage();
+  if (op.interactivo) avisarAbierta();
   try {
     await page.goto(`${WEBCAMPUS}/Login.aspx`);
     if (op.interactivo) await page.bringToFront().catch(() => {});
