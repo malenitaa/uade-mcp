@@ -5,6 +5,7 @@ import type { VentanaInscripcion } from '../inscripciones/index.js';
 import type { ExamenPrevio } from '../webcampus/previos.js';
 import type { ClaseOfertada } from '../webcampus/parse.js';
 import { ErrorDeUso } from '../../error-de-uso.js';
+import { sinLetra } from '../../codigos.js';
 
 export interface FuentesClase {
   ventanas(): Promise<VentanaInscripcion[]>;
@@ -58,12 +59,14 @@ export async function resumenPrevio(fuentes: FuentesPrevio, materia: string): Pr
   if (!ventana) throw new Error('No hay ninguna ventana de inscripción a exámenes previos abierta ahora.');
   const puede = await fuentes.puedeRendir(materia);
   if (!puede.ok) throw new ErrorDeUso(`Según tu historial y las correlativas no podés rendir ${materia}: ${puede.motivo}.`);
-  const examenes = await fuentes.examenes(materia);
+  // Sin la letra: salen la mesa presencial y la online, y cada una se muestra con su código.
+  const examenes = await fuentes.examenes(sinLetra(materia));
   if (!examenes.length) throw new ErrorDeUso(`No encontré ${materia} en el cronograma de previos publicado.`);
-  const lineas = examenes.map((e) => `${e.sede} · ${ddmmaaaa(e.fecha)}${e.hora ? ` ${e.hora}` : ''}${e.clase ? ` · clase ${e.clase}` : ''}${e.aula ? ` · aula ${e.aula}` : ''}`);
+  const codigos = [...new Set(examenes.map((e) => e.codigo))];
+  const lineas = examenes.map((e) => `${codigos.length > 1 ? `${e.codigo} · ` : ''}${e.sede} · ${ddmmaaaa(e.fecha)}${e.hora ? ` ${e.hora}` : ''}${e.clase ? ` · clase ${e.clase}` : ''}${e.aula ? ` · aula ${e.aula}` : ''}`);
   return [
     'INSCRIPCIÓN A EXAMEN PREVIO: todavía no se hizo nada.',
-    `Materia: ${examenes[0]!.materia} (${materia})`,
+    `Materia: ${examenes[0]!.materia} (${codigos.join(' y ')})`,
     ...(puede.aviso ? [puede.aviso] : []),
     `Fechas en el cronograma: ${lineas.join('; ')}`,
     `Ventana: ${ventana.nombre}, del ${ddmmaaaa(ventana.desde)} al ${ddmmaaaa(ventana.hasta)}. Cada examen puede cerrar antes: PIA muestra el límite.`,
