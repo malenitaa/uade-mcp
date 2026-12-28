@@ -10,7 +10,7 @@ import type { Page } from 'playwright-core';
 import { ConfirmationError } from '../../auth/confirm.js';
 import { ErrorDeUso } from '../../error-de-uso.js';
 import { PIA_EXAMEN } from '../inscripciones/index.js';
-import { exacto } from './navegador.js';
+import { desdeElAlta, exacto } from './navegador.js';
 import { parseArancelExamen, parseTerminosExamen, type ArancelExamen, type TerminosExamen } from './parse.js';
 
 export interface PedidoExamen {
@@ -98,28 +98,30 @@ export async function llevarAFinalExamen(page: Page, link: string, pedido: Pedid
   const mismos = ['sede', 'clase', 'materia', 'turno', 'dia', 'horario', 'fecha'] as const;
   if (!(await leerGrilla()).some((c) => mismos.every((k) => c[k] === elegida[k]))) throw new ErrorDeUso('La pantalla de PIA cambió mientras confirmabas y ya no muestra ese examen. No se agregó nada al carrito: volvé a pedirlo.');
 
-  // 5. Alta al carrito: PIA responde con un alert que se acepta (es solo un aviso) y se guarda su texto.
-  let avisoPia: string | null = null;
-  const aceptarDialogo = (d: { message(): string; accept(): Promise<void> }) => { avisoPia = limpio(d.message()); void d.accept(); };
-  page.on('dialog', aceptarDialogo);
-  try {
-    // El click va atado al número de clase, no a la posición: si la grilla cambia justo ahora, el
-    // botón de otra fila no coincide y no se aprieta nada.
-    await filas.filter({ has: page.locator('td', { hasText: exacto(elegida.clase) }) }).locator('input[name$="$btnAgregarCarrito"]').click({ timeout: PASO_MS });
-    await page.waitForLoadState('networkidle', { timeout: PASO_MS }).catch(() => undefined);
-    await page.waitForTimeout(500);
-  } finally {
-    page.off('dialog', aceptarDialogo);
-  }
+  return desdeElAlta(`el examen de ${pedido.codigo} (clase ${elegida.clase})`, async () => {
+    // 5. Alta al carrito: PIA responde con un alert que se acepta (es solo un aviso) y se guarda su texto.
+    let avisoPia: string | null = null;
+    const aceptarDialogo = (d: { message(): string; accept(): Promise<void> }) => { avisoPia = limpio(d.message()); void d.accept(); };
+    page.on('dialog', aceptarDialogo);
+    try {
+      // El click va atado al número de clase, no a la posición: si la grilla cambia justo ahora, el
+      // botón de otra fila no coincide y no se aprieta nada.
+      await filas.filter({ has: page.locator('td', { hasText: exacto(elegida.clase) }) }).locator('input[name$="$btnAgregarCarrito"]').click({ timeout: PASO_MS });
+      await page.waitForLoadState('networkidle', { timeout: PASO_MS }).catch(() => undefined);
+      await page.waitForTimeout(500);
+    } finally {
+      page.off('dialog', aceptarDialogo);
+    }
 
-  // 6. Confirmar el carrito → "Terminos y Condiciones" (lo habitual) o directo a aranceles. Se lee la
-  // pantalla que apareció y se deja a la persona ahí.
-  await page.locator(`${P}btnConfirmarCarrito`).click({ timeout: PASO_MS });
-  await page.waitForURL((u) => u.origin === origen && /TerminosYCondiciones|ArancelInscripcion\.aspx/i.test(u.pathname), { timeout: PASO_MS });
-  const enTerminos = /TerminosYCondiciones/i.test(new URL(page.url()).pathname);
-  await (enTerminos ? page.locator('input[type=checkbox]').first() : page.locator('th', { hasText: /plan de cuotas/i }).first()).waitFor({ timeout: PASO_MS });
-  await page.bringToFront().catch(() => undefined);
-  const html = await page.content();
-  if (enTerminos) return { pantalla: 'terminos', terminos: parseTerminosExamen(html), aranceles: [], puedeFinalizar: false, clase: elegida, avisoPia };
-  return { pantalla: 'aranceles', terminos: null, ...parseArancelExamen(html), clase: elegida, avisoPia };
+    // 6. Confirmar el carrito → "Terminos y Condiciones" (lo habitual) o directo a aranceles. Se lee la
+    // pantalla que apareció y se deja a la persona ahí.
+    await page.locator(`${P}btnConfirmarCarrito`).click({ timeout: PASO_MS });
+    await page.waitForURL((u) => u.origin === origen && /TerminosYCondiciones|ArancelInscripcion\.aspx/i.test(u.pathname), { timeout: PASO_MS });
+    const enTerminos = /TerminosYCondiciones/i.test(new URL(page.url()).pathname);
+    await (enTerminos ? page.locator('input[type=checkbox]').first() : page.locator('th', { hasText: /plan de cuotas/i }).first()).waitFor({ timeout: PASO_MS });
+    await page.bringToFront().catch(() => undefined);
+    const html = await page.content();
+    if (enTerminos) return { pantalla: 'terminos', terminos: parseTerminosExamen(html), aranceles: [], puedeFinalizar: false, clase: elegida, avisoPia };
+    return { pantalla: 'aranceles', terminos: null, ...parseArancelExamen(html), clase: elegida, avisoPia };
+  });
 }
