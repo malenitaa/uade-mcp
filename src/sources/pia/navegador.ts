@@ -34,7 +34,7 @@ export async function desdeElAlta<T>(que: string, pasos: () => Promise<T>): Prom
   try {
     return await pasos();
   } catch (err) {
-    const aviso = `PIA falló al apretar "Agregar al carrito" o enseguida después: ${que} puede haber quedado en el carrito. No se inscribió nada. Antes de volver a pedirlo, revisá el carrito en la ventana de PIA: si está ahí, seguí desde esa ventana o borralo.`;
+    const aviso = `PIA falló al apretar "Agregar al carrito" o enseguida después: ${que} puede haber quedado en el carrito. El MCP no apretó Finalizar; si lo apretaste vos, la inscripción puede estar hecha. Antes de volver a pedirlo, revisá el carrito en la ventana de PIA y si ya figurás en la inscripción: si quedó en el carrito, seguí desde esa ventana o borralo.`;
     // Una pantalla que cambió conserva su tipo: la respuesta trae también el texto de la página.
     if (err instanceof PageChangedError) {
       err.message = `${aviso} ${err.message}`;
@@ -78,7 +78,16 @@ export async function llevarAFinalizar(page: Page, link: string, pedido: PedidoC
   }
   const alta = filaClase.locator('input[name$="$btnCarritoAlta"]');
   if (!(await alta.count())) throw new ErrorDeUso(`La clase ${pedido.clase} de ${pedido.codigo} no tiene el botón "Agregar al carrito" en PIA (sin vacantes, ya inscripto o no habilitada).`);
-  const condiciones = limpio(await filaClase.locator('input[name$="$hiddenOfertaAmpliadaDescripcion"]').inputValue({ timeout: 2_000 }).catch(() => ''));
+  // Si no se puede leer si hay condiciones, o cuáles son, no se sigue: la persona las aceptaría sin verlas.
+  const oculto = (nombre: string) => filaClase.locator(`input[name$="$hidden${nombre}"]`).inputValue({ timeout: 2_000 }).then(limpio, () => null);
+  const leerCondiciones = async (): Promise<string | null> => {
+    const [ampliada, texto] = [await oculto('OfertaAmpliada'), await oculto('OfertaAmpliadaDescripcion')];
+    return ampliada === null || (ampliada === 'True' && !texto) ? null : texto;
+  };
+  const condiciones = await leerCondiciones();
+  if (condiciones === null) {
+    throw new ErrorDeUso(`No pude leer las condiciones que PIA pide aceptar para la clase ${pedido.clase} de ${pedido.codigo} (puede haber cambiado la pantalla). El MCP no agregó nada al carrito: hacelo en la ventana de PIA, que te las muestra.`);
+  }
   const vacantes = limpio(await filaClase.locator('td.tdvacantes').innerText({ timeout: 2_000 }).catch(() => ''));
 
   // 5. Confirmación de la persona, con lo que PIA muestra para esa clase. Hasta acá no se escribió nada.
@@ -88,15 +97,25 @@ export async function llevarAFinalizar(page: Page, link: string, pedido: PedidoC
     'Después se abre la pantalla final con el carrito y el Resumen Arancelario. No se inscribe nada: los términos y Finalizar los apretás vos.',
   ].filter(Boolean).join('\n');
   if (!(await confirmar(resumen))) throw new ConfirmationError('No confirmaste. No se agregó nada al carrito.');
+  // La persona pudo tardar minutos, y la ventana es suya: se agrega solo si las condiciones siguen siendo las que leyó.
+  if ((await leerCondiciones()) !== condiciones) throw new ErrorDeUso(`La pantalla de PIA cambió mientras confirmabas y ya no muestra la clase ${pedido.clase} con las mismas condiciones. El MCP no agregó nada al carrito: volvé a pedirlo.`);
 
   return desdeElAlta(`la clase ${pedido.clase} de ${pedido.codigo}`, async () => {
     // 6. Alta al carrito. Si PIA pide aceptar las condiciones (ya mostradas y confirmadas), se acepta.
-    const aceptarDialogo = (d: { accept(): Promise<void> }) => { void d.accept(); };
+    // Si pide aceptar algo y no había condiciones que mostrar, no: queda en la ventana para la persona.
+    let sinMostrar = false;
+    const aceptarDialogo = (d: { type(): string; accept(): Promise<void>; dismiss(): Promise<void> }) => {
+      if (condiciones || d.type() === 'alert') return void d.accept();
+      sinMostrar = true;
+      void d.dismiss();
+    };
     page.on('dialog', aceptarDialogo);
     try {
       await alta.click({ timeout: PASO_MS });
       const aceptar = page.locator('.ui-dialog:visible button, [role=dialog] button, .modal.in button, .modal.show button').filter({ hasText: /aceptar|confirmar|^s[ií]$/i }).first();
-      await aceptar.click({ timeout: 3_000 }).catch(() => undefined);
+      // `trial`: comprueba que el botón esté, sin apretarlo.
+      const pide = await aceptar.click({ timeout: 3_000, trial: !condiciones }).then(() => true, () => false);
+      if (sinMostrar || (pide && !condiciones)) throw new Error('PIA pidió aceptar algo que no se había mostrado');
       const confirmarCarrito = page.locator(campo(CONTROLES.confirmarCarrito)).first();
       await confirmarCarrito.waitFor({ state: 'visible', timeout: PASO_MS });
       await confirmarCarrito.click({ timeout: PASO_MS });

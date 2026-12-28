@@ -114,7 +114,9 @@ describe.each([
     expect(p.altas).toEqual(altas); // una sola vez: no se reintenta
     expect(r.isError).toBe(true);
     expect(t).toContain(`${que} puede haber quedado en el carrito`);
-    expect(t).toContain('No se inscribió nada');
+    // Lo que se sabe es qué hizo el MCP; la persona pudo apretar Finalizar en su ventana.
+    expect(t).toContain('El MCP no apretó Finalizar');
+    expect(t).not.toContain('No se inscribió nada');
     expect(t).toMatch(/revisá el carrito en la ventana de PIA.*borral/);
     expect(t).not.toMatch(/Timeout|Call log|locator|waiting for/);
   });
