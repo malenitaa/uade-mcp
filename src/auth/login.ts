@@ -16,7 +16,7 @@ import { INSCRIPCIONES, INSCRIPCIONES_ACCOUNT } from '../sources/inscripciones/i
 import { SHAREPOINT, SHAREPOINT_ACCOUNT } from '../sources/sharepoint/index.js';
 import { SESSION_ACCOUNT, WEBCAMPUS } from '../sources/webcampus/client.js';
 import { configDir } from './permissions.js';
-import { saveSession } from './store.js';
+import { loadSession, saveSession } from './store.js';
 
 const INTERACTIVO_MS = 10 * 60 * 1000;
 
@@ -140,6 +140,11 @@ async function correr(op: Opciones, avisarAbierta: () => void): Promise<Resultad
   if (!op.interactivo && !browserProfileExists()) return { ok: false, guardadas: [], motivo: 'todavía no iniciaste sesión nunca' };
   // Chrome/Edge/Brave instalado o el Chromium propio del MCP; sin ninguno, NavegadorFaltante dice cómo descargarlo.
   const executablePath = findBrowser();
+  // Un logout en la terminal mientras esto corre: lo que falta guardar no se guarda. Si la persona está
+  // iniciando sesión en la ventana, cuenta recién después de haberla guardado.
+  const habia = !op.interactivo && loadSession(SESSION_ACCOUNT) !== null;
+  const huboLogout = () => (habia || guardadas.length > 0) && loadSession(SESSION_ACCOUNT) === null;
+  const cortado: Resultado = { ok: false, guardadas: [], motivo: 'se cerró la sesión (logout) mientras se guardaba' };
   const propia = !ventana;
   const ctx: BrowserContext = ventana ?? (await chromium.launchPersistentContext(browserProfileDir(), {
     executablePath,
@@ -168,6 +173,7 @@ async function correr(op: Opciones, avisarAbierta: () => void): Promise<Resultad
     }
     const cookies = (await ctx.cookies(WEBCAMPUS)).filter((c) => !TRACKING.test(c.name));
     if (!cookies.some((c) => c.name === '.ASPXAUTH' || c.name === 'sessionuade')) return { ok: false, guardadas, motivo: 'WebCampus no entregó la cookie de sesión' };
+    if (huboLogout()) return cortado;
     saveSession(SESSION_ACCOUNT, cookies.map((c) => `${c.name}=${c.value}`).join('; '));
     guardadas.push('WebCampus');
     log(`Sesión de WebCampus guardada (${cookies.length} cookies: ${cookies.map((c) => c.name).join(', ')}).`);
@@ -183,6 +189,7 @@ async function correr(op: Opciones, avisarAbierta: () => void): Promise<Resultad
       await page.waitForURL((u) => u.origin === INSCRIPCIONES && !/^\/account\//i.test(u.pathname), { timeout: 60_000 });
       await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => {});
       const ins = (await ctx.cookies(INSCRIPCIONES)).filter((c) => !TRACKING.test(c.name));
+      if (huboLogout()) return cortado;
       if (ins.length) {
         saveSession(INSCRIPCIONES_ACCOUNT, ins.map((c) => `${c.name}=${c.value}`).join('; '));
         guardadas.push('Inscripciones');
@@ -196,6 +203,7 @@ async function correr(op: Opciones, avisarAbierta: () => void): Promise<Resultad
       await page.waitForURL((u) => u.origin === SHAREPOINT, { timeout: 60_000 });
       await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => {});
       const sp = (await ctx.cookies(SHAREPOINT)).filter((c) => /^(FedAuth|rtFa)$/.test(c.name));
+      if (huboLogout()) return cortado;
       if (sp.length) {
         saveSession(SHAREPOINT_ACCOUNT, sp.map((c) => `${c.name}=${c.value}`).join('; '));
         guardadas.push('SharePoint');

@@ -9,7 +9,9 @@ const amb = vi.hoisted(() => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'uade-al-dia-'));
   process.env.UADE_MCP_HOME = home;
   process.env.UADE_MCP_AVISO_VERSION = '0';
-  return { home, llavero: new Map<string, string>() };
+  fs.mkdirSync(path.join(home, 'browser-profile', 'Default'), { recursive: true }); // como si ya hubiera iniciado sesión
+  process.env.UADE_MCP_BROWSER = process.execPath; // existe, pero nunca se ejecuta: playwright está simulado
+  return { home, llavero: new Map<string, string>(), navegador: null as unknown };
 });
 vi.mock('@napi-rs/keyring', () => ({
   Entry: class {
@@ -20,6 +22,7 @@ vi.mock('@napi-rs/keyring', () => ({
     deletePassword() { return amb.llavero.delete(this.k); }
   },
 }));
+vi.mock('playwright-core', () => ({ chromium: { launchPersistentContext: async () => amb.navegador } }));
 const sesion = (cookie: string) => amb.llavero.set('uade-mcp/webcampus', JSON.stringify({ cookie, savedAt: '2030-01-01T00:00:00.000Z' }));
 const guardada = () => { const s = amb.llavero.get('uade-mcp/webcampus'); return s ? (JSON.parse(s) as { cookie: string }).cookie : null; };
 beforeEach(() => { amb.llavero.clear(); vi.spyOn(console, 'log').mockImplementation(() => {}); });
@@ -55,6 +58,34 @@ describe('una respuesta que llega tarde', () => {
     vi.stubGlobal('fetch', async () => new Response('ok', { headers: { 'set-cookie': 'pia=1; path=/' } }));
     await new SessionClient({ nombre: 'PIA', origin: 'https://inscripcionespia.uade.edu.ar', esLogin: () => false, sesionPorUrl: true }, store).get('/InscripcionClaseBuscar.aspx');
     expect(store.load()).toBe('pia=1');
+  });
+});
+
+describe('logout mientras la sesión se renueva sola', () => {
+  // Navegador de mentira: entra a cada sitio y entrega sus cookies. `alEntrar` corre al llegar a cada uno.
+  async function renovar(alEntrar: (sitio: string) => void) {
+    let url = '';
+    const page = {
+      goto: async (u: string) => { url = u.endsWith('/Login.aspx') ? u.replace('Login', 'HomeWC') : u; alEntrar(new URL(url).host.split('.')[0]!.replace('www', 'webcampus')); },
+      url: () => url, click: async () => {}, waitForLoadState: async () => {}, close: async () => {},
+      waitForURL: async (ok: (u: URL) => boolean) => { if (!ok(new URL(url))) throw new Error('no llegó'); },
+    };
+    amb.navegador = { pages: () => [page], cookies: async () => [{ name: '.ASPXAUTH', value: 'nueva' }, { name: 'rtFa', value: 'nueva' }], close: async () => {} };
+    return (await import('../src/auth/login.js')).iniciarSesion({ interactivo: false });
+  }
+  it('sin logout, guarda las tres', async () => {
+    sesion('sesion=vencida');
+    expect((await renovar(() => {})).guardadas).toEqual(['WebCampus', 'Inscripciones', 'SharePoint']);
+  });
+  it('sin ninguna sesión guardada al empezar, también', async () => {
+    expect((await renovar(() => {})).ok).toBe(true);
+    expect(amb.llavero.size).toBe(3);
+  });
+  it.each(['webcampus', 'inscripciones', 'uadeeduar'])('si el logout llega al entrar a %s, no queda ninguna', async (sitio) => {
+    sesion('sesion=vencida');
+    const r = await renovar((s) => { if (s === sitio) amb.llavero.clear(); });
+    expect([...amb.llavero.keys()]).toEqual([]);
+    expect(r.ok).toBe(false);
   });
 });
 
