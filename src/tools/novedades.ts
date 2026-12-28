@@ -11,6 +11,7 @@ import { leerArchivo } from '../sources/docs/leer.js';
 import { comoLlego } from '../sources/docs/legible.js';
 import { aBase64 } from '../sources/docs/pdf-imagenes.js';
 import { SharePointClient, SHAREPOINT } from '../sources/sharepoint/index.js';
+import { WEBCAMPUS } from '../sources/webcampus/client.js';
 import { WebCampus } from '../sources/webcampus/index.js';
 import type { Banner } from '../sources/webcampus/novedades.js';
 import { textoPagina } from '../sources/webcampus/secciones.js';
@@ -18,6 +19,8 @@ import { untrusted, UNTRUSTED_NOTE } from '../untrusted.js';
 import { CON_IMAGENES, READ_ONLY, run, type Imagen } from './common.js';
 
 const MAX_TEXTO = 8000;
+// Cada adjunto es una descarga: de una novedad se leen hasta estos y los demás van con su link.
+const MAX_ADJUNTOS = 4;
 
 export interface Lectura {
   url: string; // destino final
@@ -70,6 +73,14 @@ export async function leerLink(link: string, deps: { wc: WebCampus; sp: SharePoi
     return { url: final.href, texto: texto.slice(0, MAX_TEXTO) };
   }
   return { url: final.href, ...(await leerBytesOImagenes(nombre, res.body)) };
+}
+
+// Un adjunto que no se leyó por el tope: su link completo (la novedad puede traerlo relativo) y cómo pedirlo.
+function adjuntoSinLeer(href: string): { nombre: string; link?: string; nota: string } {
+  const nombre = href.split(/[\\/]/).pop() || href;
+  const link = URL.parse(href, WEBCAMPUS)?.href;
+  if (!link) return { nombre: href, nota: 'No lo leí: el link de la novedad está mal escrito.' };
+  return { nombre, link, nota: `No lo leí (tope de ${MAX_ADJUNTOS} adjuntos por novedad): para leerlo, pasá esta URL en link.` };
 }
 
 // Banners del home: muchos tienen el aviso (cierres, feriados, cambios de horario o de sede) solo
@@ -137,11 +148,12 @@ export function registerNovedadesTools(server: McpServer, granted: ReadonlySet<P
         if (newsId) {
           // Si algún adjunto no se pudo leer, la novedad se guarda por poco tiempo.
           let fallo = false;
-          const r = await cache.get(`novedad:v2:${newsId}`, TTL.dia, async () => {
+          // Clave nueva (v3): lo guardado antes no nombraba los adjuntos después del cuarto.
+          const r = await cache.get(`novedad:v3:${newsId}`, TTL.dia, async () => {
             const n = await wc.novedad(newsId);
-            const adjuntos: { nombre: string; texto?: string; nota?: string; verImagenes?: string }[] = [];
+            const adjuntos: { nombre: string; texto?: string; link?: string; nota?: string; verImagenes?: string }[] = [];
             const imagenes: Imagen[] = [];
-            for (const a of n.adjuntos.slice(0, 4)) {
+            for (const a of n.adjuntos.slice(0, MAX_ADJUNTOS)) {
               try {
                 const l = await leerLink(a, { wc, sp });
                 if (l.fallo) fallo = true;
@@ -154,6 +166,7 @@ export function registerNovedadesTools(server: McpServer, granted: ReadonlySet<P
                 adjuntos.push({ nombre: a, nota: (err as Error).message });
               }
             }
+            adjuntos.push(...n.adjuntos.slice(MAX_ADJUNTOS).map(adjuntoSinLeer));
             return { ...n, adjuntos, imagenes };
           }, () => (fallo ? TTL.fallo : TTL.dia));
           const { imagenes, ...novedad } = r.value;
