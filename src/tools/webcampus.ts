@@ -166,13 +166,15 @@ export function registerWebCampusTools(server: McpServer, granted: ReadonlySet<P
         const { value: planes, actualizado } = await cache.get(`planificacion:${id ?? 'todas'}`, TTL.medio, async () =>
           id ? [{ idAula: id, ...(await wc.planificacion(id)) }] : await wc.planificaciones(),
         );
-        return { actualizado, materias: planes.map((p) => ({
+        const materias = planes.map((p) => ({
           materia: p.materia,
           idAula: p.idAula,
           actividades: (allClasses ? p.actividades : p.actividades.filter((a) => a.actividad !== 'cursada')).map((a) => ({
             fecha: a.fecha, dia: a.dia, horario: a.horario, actividad: a.actividad, aula: a.aula, sede: a.sede,
+            texto: a.actividad === 'otra' && a.actividadTexto ? a.actividadTexto : undefined, // lo que escribió el docente
           })),
-        })) };
+        }));
+        return { actualizado, ...(materias.some((m) => m.actividades.some((a) => a.texto)) ? { aviso: UNTRUSTED_NOTE } : {}), materias };
       }),
   );
 
