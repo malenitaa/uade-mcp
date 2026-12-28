@@ -5,8 +5,11 @@
 import type { ClaseOfertada } from '../webcampus/parse.js';
 
 export const MAX_MATERIAS = 6;
-// 4 materias reales exploran ~18.000 nodos en 90 ms; 6 materias caben acá sin truncar.
-const MAX_COMBINACIONES_EXPLORADAS = 500_000;
+// Tope de tiempo: 2 s para armar la semana, porque mientras calcula el servidor no contesta otra cosa.
+// Se corta por cantidad de pruebas y no por reloj, para que el mismo pedido dé siempre lo mismo. Medido
+// el 27/12/2026 en una notebook: 6 materias de 18 clases, 0,4 s en el peor de 360 casos y ninguno
+// cortado (hasta 154.012 pruebas); 6 de 40 clases, a veces se corta y tarda hasta 0,7 s.
+const MAX_COMBINACIONES_EXPLORADAS = 300_000;
 const DIAS = ['L', 'M', 'MI', 'J', 'V', 'S', 'D'];
 
 export interface Filtros {
@@ -128,35 +131,104 @@ function evaluar(clases: ClaseOfertada[]): Omit<Combinacion, 'clases'> {
   const diasDeCursada = [...porDia.keys()].sort((a, b) => DIAS.indexOf(a) - DIAS.indexOf(b));
   const sedes = [...new Set(clases.map((c) => c.sede))].sort();
   const horasHueco = Math.round((huecos / 60) * 10) / 10;
-  // Un día más de cursada pesa como 3 h de hueco; una sede más, como 2 h.
-  const puntaje = diasDeCursada.length * 3 + horasHueco + (sedes.length - 1) * 2;
-  return { diasDeCursada, sedes, horasHueco, puntaje };
+  return { diasDeCursada, sedes, horasHueco, puntaje: puntaje(diasDeCursada.length, horasHueco, sedes.length) };
 }
 
+// Un día más de cursada pesa como 3 h de hueco; una sede más, como 2 h.
+const puntaje = (dias: number, horasHueco: number, sedes: number): number => dias * 3 + horasHueco + (sedes - 1) * 2;
+
+type Choques = Map<ClaseOfertada, Set<ClaseOfertada>>;
+
+// Lo que queda por elegir después de tomar una clase de un grupo; null si a alguna materia no le queda ninguna.
+function sinLasQueChocan(quedan: ClaseOfertada[][], grupo: ClaseOfertada[], c: ClaseOfertada, choques: Choques): ClaseOfertada[][] | null {
+  const no = choques.get(c)!;
+  const siguen = quedan.filter((g) => g !== grupo).map((g) => g.filter((x) => !no.has(x)));
+  return siguen.every((g) => g.length) ? siguen : null;
+}
+
+// Se elige primero para la materia con menos opciones: descarta antes.
+const conMenosOpciones = (grupos: ClaseOfertada[][]): ClaseOfertada[] => grupos.reduce((a, b) => (b.length < a.length ? b : a));
+
 // ¿Hay al menos una semana con una clase de cada grupo? Corta en la primera; null si llegó al tope sin saberlo.
-function hayAlguna(grupos: ClaseOfertada[][]): boolean | null {
+function hayAlguna(grupos: ClaseOfertada[][], choques: Choques, tope: number): boolean | null {
   let exploradas = 0;
-  const actual: ClaseOfertada[] = [];
-  const rec = (i: number): boolean => i === grupos.length || grupos[i]!.some((c) => {
-    if (++exploradas > MAX_COMBINACIONES_EXPLORADAS || actual.some((x) => solapan(x, c))) return false;
-    actual.push(c);
-    const entra = rec(i + 1);
-    actual.pop();
-    return entra;
-  });
-  return rec(0) || (exploradas > MAX_COMBINACIONES_EXPLORADAS ? null : false);
+  const rec = (quedan: ClaseOfertada[][]): boolean => {
+    if (!quedan.length) return true;
+    const g = conMenosOpciones(quedan);
+    return g.some((c) => {
+      if (++exploradas > tope) return false;
+      const siguen = sinLasQueChocan(quedan, g, c, choques);
+      return siguen !== null && rec(siguen);
+    });
+  };
+  return rec(grupos) || (exploradas > tope ? null : false);
 }
 
 // Las materias entran de a dos pero no todas juntas: qué se puede sacar para que el resto entre.
-function porQueNoHaySemana(grupos: ClaseOfertada[][], sinFiltrar: ClaseOfertada[][]): string {
-  const sinCadaUna = grupos.map((g) => ({ g, entran: hayAlguna(grupos.filter((x) => x !== g)) }));
+function porQueNoHaySemana(grupos: ClaseOfertada[][], sinFiltrar: ClaseOfertada[][], choques: Choques, tope: number): string {
+  const sinCadaUna = grupos.map((g) => ({ g, entran: hayAlguna(grupos.filter((x) => x !== g), choques, tope) }));
   const sobran = sinCadaUna.filter((x) => x.entran).map((x) => nombre(x.g[0]!)).sort();
   return `No hay ninguna semana posible con las ${grupos.length} materias juntas, aunque de a dos entran.` +
     (sobran.length ? ` Entran las demás si sacás una de estas: ${sobran.join(', ')}.` : sinCadaUna.every((x) => x.entran === false) ? ' No alcanza con sacar una sola.' : '') +
-    (hayAlguna(sinFiltrar) ? ' Sin los filtros que pediste entran todas.' : '');
+    (hayAlguna(sinFiltrar, choques, tope) ? ' Sin los filtros que pediste entran todas.' : '');
 }
 
 const nombre = (c: ClaseOfertada): string => `${c.materia} (${c.codigo})`;
+
+// Las semanas que se guardan de cada combinación de sedes: el máximo que muestra una tool (maxResults).
+const MAX_POR_SEDES = 10;
+
+// Los subconjuntos de hasta `maximo` elementos, de menos a más (el vacío, primero).
+function subconjuntos(xs: string[], maximo = xs.length): string[][] {
+  let todos: string[][] = [[]];
+  for (const x of xs) todos = [...todos, ...todos.filter((t) => t.length < maximo).map((t) => [...t, x])];
+  return todos.sort((a, b) => a.length - b.length);
+}
+
+// Las mejores semanas que usan exactamente esas sedes. Prueba conjuntos de días de menos a más y frena
+// cuando los que siguen, aun sin huecos, no le ganan a lo que ya hay. Dentro de cada uno abandona el
+// camino que no puede mejorar: una clase que falta tapa, como mucho, tantas horas de hueco como dura.
+function mejoresSemanas(grupos: ClaseOfertada[][], sedes: string[], choques: Choques, corte: number, tope: number): { mejores: Combinacion[]; exploradas: number; truncado: boolean } {
+  const mejores: Combinacion[] = [];
+  let exploradas = 0;
+  let truncado = false;
+  const datos = new Map(grupos.flat().map((c) => {
+    const r = rangoHorario(c);
+    return [c, { dias: r ? c.dias : [], horas: r ? ((r[1] - r[0]) / 60) * c.dias.length : 0 }];
+  }));
+  // Lo que hay que mejorar para entrar.
+  const limite = (): number => (mejores.length < MAX_POR_SEDES ? corte : Math.min(corte, mejores.at(-1)!.puntaje));
+  const actual: ClaseOfertada[] = [];
+  const rec = (quedan: ClaseOfertada[][], dias: number, sinHuecos: number): void => {
+    const e = evaluar(actual);
+    if (!quedan.length) {
+      // Con menos sedes o menos días, ya salió (o va a salir) en su propia búsqueda.
+      if (e.sedes.length < sedes.length || e.diasDeCursada.length < dias || e.puntaje >= limite()) return;
+      mejores.push({ clases: [...actual], ...e });
+      mejores.sort((a, b) => a.puntaje - b.puntaje).splice(MAX_POR_SEDES);
+      return;
+    }
+    const tapan = quedan.reduce((n, g) => n + Math.max(...g.map((c) => datos.get(c)!.horas)), 0);
+    if (sinHuecos + e.horasHueco - tapan - 0.1 >= limite()) return; // 0,1: el redondeo de horasHueco
+    const g = conMenosOpciones(quedan);
+    for (const c of g) {
+      if (truncado) return;
+      if (++exploradas > tope) { truncado = true; return; }
+      const siguen = sinLasQueChocan(quedan, g, c, choques);
+      if (!siguen) continue;
+      actual.push(c);
+      rec(siguen, dias, sinHuecos);
+      actual.pop();
+    }
+  };
+  for (const dias of subconjuntos([...new Set([...datos.values()].flatMap((d) => d.dias))])) {
+    const sinHuecos = puntaje(dias.length, 0, sedes.length);
+    if (truncado || sinHuecos >= limite()) break;
+    const enEsosDias = grupos.map((g) => g.filter((c) => datos.get(c)!.dias.every((d) => dias.includes(d))));
+    if (enEsosDias.every((g) => g.length)) rec(enEsosDias, dias.length, sinHuecos);
+  }
+  return { mejores, exploradas, truncado };
+}
 
 export function planificar(oferta: Map<string, ClaseOfertada[]>, filtros: Filtros = {}, maximo = 5, tope = MAX_COMBINACIONES_EXPLORADAS): Resultado {
   if (oferta.size > MAX_MATERIAS) throw new Error(`Como máximo ${MAX_MATERIAS} materias (es el tope de PIA).`);
@@ -168,33 +240,31 @@ export function planificar(oferta: Map<string, ClaseOfertada[]>, filtros: Filtro
     if (ok.length) grupos.push(ok);
     else sinClases.push(codigo);
   }
-  // Las materias con menos opciones van primero: poda antes.
-  grupos.sort((a, b) => a.length - b.length);
+  const todas = [...oferta.values()].flat();
+  const choques: Choques = new Map(todas.map((a) => [a, new Set(todas.filter((b) => solapan(a, b)))]));
+  // Primero, si entran todas de alguna forma: saber que no se puede es mucho más rápido que buscar las mejores.
+  const hay = grupos.length > 0 && hayAlguna(grupos, choques, tope);
 
-  const combinaciones: Combinacion[] = [];
+  // Se busca aparte dentro de cada combinación de sedes, de menos sedes a más: así hay opciones en
+  // sedes distintas aunque una sola tenga las mejores semanas. A cada una le toca una parte del tope.
+  const sedes = [...new Set(grupos.flat().map((c) => c.sede))];
+  const busquedas = (hay === false ? [] : subconjuntos(sedes, grupos.length).slice(1))
+    .map((s) => ({ s, grupos: grupos.map((g) => g.filter((c) => s.includes(c.sede))) }))
+    .filter((b) => b.grupos.every((g) => g.length));
+  const porSedes: Combinacion[][] = [];
   let exploradas = 0;
   let truncado = false;
-  const actual: ClaseOfertada[] = [];
-  const rec = (i: number): void => {
-    if (truncado) return;
-    if (i === grupos.length) {
-      if (actual.length) {
-        // Se devuelven en el orden en que se pidieron las materias, no en el de la poda.
-        const clases = [...actual].sort((a, b) => orden.indexOf(a.codigo) - orden.indexOf(b.codigo));
-        combinaciones.push({ clases, ...evaluar(actual) });
-      }
-      return;
-    }
-    for (const c of grupos[i]!) {
-      if (++exploradas > tope) { truncado = true; return; }
-      if (actual.some((x) => solapan(x, c))) continue;
-      actual.push(c);
-      rec(i + 1);
-      actual.pop();
-    }
-  };
-  if (grupos.length) rec(0);
-  combinaciones.sort((a, b) => a.puntaje - b.puntaje);
+  busquedas.forEach((b, i) => {
+    // Con diez combinaciones de sedes ya encontradas, una nueva entra solo si le gana a la décima.
+    const corte = porSedes.map((m) => m[0]!.puntaje).sort((x, y) => x - y)[MAX_POR_SEDES - 1] ?? Infinity;
+    const r = mejoresSemanas(b.grupos, b.s, choques, corte, Math.floor((tope - exploradas) / (busquedas.length - i)));
+    exploradas += r.exploradas;
+    truncado ||= r.truncado;
+    if (r.mejores.length) porSedes.push(r.mejores);
+  });
+  const combinaciones = porSedes.flat().sort((a, b) => a.puntaje - b.puntaje);
+  // Se devuelven en el orden en que se pidieron las materias, no en el de la búsqueda.
+  for (const c of combinaciones) c.clases.sort((a, b) => orden.indexOf(a.codigo) - orden.indexOf(b.codigo));
 
   const conflictos: string[] = [];
   if (!combinaciones.length && grupos.length > 1) {
@@ -205,7 +275,7 @@ export function planificar(oferta: Map<string, ClaseOfertada[]>, filtros: Filtro
       }
     }
     if (!conflictos.length && !truncado) {
-      conflictos.push(porQueNoHaySemana(grupos, [...oferta.values()].map((cs) => cs.filter((c) => pasaFiltros(c, {})))));
+      conflictos.push(porQueNoHaySemana(grupos, [...oferta.values()].map((cs) => cs.filter((c) => pasaFiltros(c, {}))), choques, tope));
     }
   }
   return { combinaciones: combinaciones.slice(0, maximo), exploradas, truncado, sinClases, conflictos };
