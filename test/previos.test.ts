@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import writeXlsxFile from 'write-excel-file/node';
-import { coincide, parseAdjuntoPrevios, parseLinksNovedades, parsePreviosXlsx } from '../src/sources/webcampus/previos.js';
+import { assertXlsxRazonable, coincide, parseAdjuntoPrevios, parseLinksNovedades, parsePreviosXlsx, TOPES_EXCEL } from '../src/sources/webcampus/previos.js';
 
 // Excel sintético con la misma forma que el de UADE: fila de título, encabezados, datos.
 async function excelFicticio(): Promise<Uint8Array> {
@@ -55,5 +55,52 @@ describe('Excel sospechoso', () => {
     expect(bomba.length).toBeLessThan(1024 * 1024); // chico comprimido…
     expect(() => assertXlsxRazonable(bomba)).toThrow('sospechosamente grande'); // …enorme al abrirlo
     expect(() => assertXlsxRazonable(new Uint8Array([1, 2, 3]))).toThrow();
+  });
+});
+
+describe('exámenes previos en más de una hoja', () => {
+  const t = (value: string) => ({ value });
+  const ENC = ['SEDE', 'CÓDIGO', 'MATERIA', 'FECHA', 'HORA', 'AULA', 'CLASE', 'DOCENTES'].map(t);
+  const examen = (codigo: string, clase: string) => ['SEDE FICTICIA', codigo, `MATERIA ${codigo}`, '03/12/2030', '18:30', 'A/C', clase, ''].map(t);
+  const excel = async (hojas: { sheet: string; data: unknown[][] }[]) =>
+    new Uint8Array(await (writeXlsxFile(hojas as never) as unknown as { toBuffer(): Promise<Buffer> }).toBuffer());
+
+  it('lee la tabla aunque esté en la segunda hoja', async () => {
+    const ex = await parsePreviosXlsx(await excel([
+      { sheet: 'Leer antes', data: [[t('Consultá las condiciones en tu sede')]] },
+      { sheet: 'Previos', data: [ENC, examen('9.9.101', '20001')] },
+    ]));
+    expect(ex.map((e) => [e.codigo, e.fecha, e.clase])).toEqual([['9.9.101', '2030-12-03', '20001']]);
+  });
+
+  it('si hay tabla en varias hojas (una por sede), trae los exámenes de todas', async () => {
+    const ex = await parsePreviosXlsx(await excel([
+      { sheet: 'Monserrat', data: [ENC, examen('9.9.101', '20001')] },
+      { sheet: 'Costa', data: [[t('EXÁMENES PREVIOS')], ENC, examen('9.9.102', '20002')] },
+    ]));
+    expect(ex.map((e) => e.clase)).toEqual(['20001', '20002']);
+  });
+
+  it('si ninguna hoja tiene la tabla, lo dice', async () => {
+    const sinTabla = await excel([{ sheet: 'A', data: [[t('hola')]] }, { sheet: 'B', data: [[t('chau')]] }]);
+    await expect(parsePreviosXlsx(sinTabla)).rejects.toThrow('no encontré MATERIA y FECHA');
+  });
+});
+
+// Con topes bajos por parámetro: los de verdad están en TOPES_EXCEL.
+describe('topes de lectura de Excel', () => {
+  it('previos: si pasa el tope de texto, error claro y ningún examen a medias', async () => {
+    const bytes = await excelFicticio();
+    await expect(parsePreviosXlsx(bytes, { ...TOPES_EXCEL, texto: 200 })).rejects.toThrow('es más grande de lo que se puede leer entero');
+    expect(await parsePreviosXlsx(bytes, { ...TOPES_EXCEL, texto: 2_000 })).toHaveLength(3);
+  });
+
+  it('las celdas y las hojas se cuentan sumando todo el archivo', async () => {
+    const hoja = (sheet: string) => ({ sheet, data: Array.from({ length: 10 }, () => [{ value: 'a' }, { value: 'b' }]) });
+    const bytes = new Uint8Array(await (writeXlsxFile([hoja('A'), hoja('B')] as never) as unknown as { toBuffer(): Promise<Buffer> }).toBuffer());
+    // Cada hoja: 10 filas + 10 x 2 celdas.
+    expect(() => assertXlsxRazonable(bytes, 'El Excel', { ...TOPES_EXCEL, celdas: 60 })).not.toThrow();
+    expect(() => assertXlsxRazonable(bytes, 'El Excel', { ...TOPES_EXCEL, celdas: 59 })).toThrow('sospechosamente grande');
+    expect(() => assertXlsxRazonable(bytes, 'El Excel', { ...TOPES_EXCEL, hojas: 1 })).toThrow('sospechosamente grande');
   });
 });
