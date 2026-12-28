@@ -48,12 +48,62 @@ function partesDeZip(bytes: Uint8Array, filtro: RegExp): string[] {
   return partes.map((p) => new TextDecoder().decode(p.data));
 }
 
-function textoDeXml(xml: string, tag: 'w:t' | 'a:t'): string {
-  const re = new RegExp(`<${tag}[^>]*>([^<]*)</${tag}>`, 'g');
-  const out: string[] = [];
-  for (const m of xml.matchAll(re)) out.push(m[1]!);
-  // Párrafos: un salto por cada <w:p>/<a:p> cerrado.
-  return out.join(' ').replace(/\s+/g, ' ').trim();
+const ENTIDADES: Record<string, string> = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
+
+// De una sola pasada: "&amp;lt;" es el texto "&lt;", no un "<".
+function sinEntidades(s: string): string {
+  return s.replace(/&(?:(lt|gt|amp|quot|apos)|#(\d{1,7})|#x([0-9a-fA-F]{1,6}));/g, (todo, nombre, dec, hex) => {
+    if (nombre) return ENTIDADES[nombre]!;
+    const codigo = dec ? Number(dec) : parseInt(hex, 16);
+    return codigo <= 0x10ffff ? String.fromCodePoint(codigo) : todo;
+  });
+}
+
+// Texto de un XML de Word ("w") o PowerPoint ("a"), recorrido una sola vez de punta a punta. Los
+// tramos de un párrafo van pegados: Office parte una palabra en varios al corregirla o cambiarle el
+// formato. Separan los párrafos, los saltos manuales y las filas (renglón), y las tabulaciones y las
+// celdas (tabulación).
+function textoDeXml(xml: string, ns: 'w' | 'a'): string {
+  let out = '';
+  let sep = ''; // lo que va antes del próximo texto; así no quedan separadores repetidos ni al final
+  let celda = -1; // largo de `out` al abrir la celda: si no cambió, la celda sigue vacía
+  let enTabs = false; // <w:tabs> define tabulaciones del formato con la misma etiqueta que las del texto
+  const renglon = () => { if (out.length !== celda) sep = '\n'; };
+  const agregar = (t: string) => {
+    const s = t.replace(/[^\S\t]+/g, ' ');
+    if (s.startsWith(' ')) sep ||= ' ';
+    const cuerpo = s.replace(/^ | $/g, '');
+    if (!cuerpo) return;
+    out += (out && sep) + cuerpo;
+    sep = s.endsWith(' ') ? ' ' : '';
+  };
+
+  let i = 0;
+  while ((i = xml.indexOf('<', i)) >= 0) {
+    const fin = xml.indexOf('>', i);
+    if (fin < 0) break;
+    const [, cierra, prefijo, nombre] = /^(\/?)(\w+):(\w+)/.exec(xml.slice(i + 1, fin)) ?? [];
+    const vacia = xml[fin - 1] === '/';
+    i = fin + 1;
+    if (prefijo !== ns) continue;
+    if (nombre === 't' && !cierra && !vacia) {
+      const hasta = xml.indexOf('<', i);
+      if (hasta < 0) break;
+      agregar(sinEntidades(xml.slice(i, hasta)));
+      i = hasta;
+    } else if (nombre === 'p') {
+      // Al abrir solo separa si quedó texto en el renglón: un cuadro de texto adentro de un párrafo.
+      if (cierra || vacia || sep === '' || sep === ' ') renglon();
+    } else if (nombre === 'tabs') enTabs = !cierra && !vacia;
+    else if (nombre === 'tc') {
+      if (cierra) { sep = out.length === celda ? sep + '\t' : '\t'; celda = -1; }
+      else celda = out.length;
+    } else if (cierra) { if (nombre === 'tr') sep = '\n'; }
+    else if (nombre === 'br' || nombre === 'cr') renglon();
+    else if (nombre === 'tab' && ns === 'w' && !enTabs) sep = sep === ' ' ? '\t' : sep + '\t';
+    else if (nombre === 'noBreakHyphen') agregar('-');
+  }
+  return out.trim();
 }
 
 export async function leerDocumento(nombre: string, bytes: Uint8Array): Promise<{ texto: string; recortado: boolean }> {
@@ -61,10 +111,10 @@ export async function leerDocumento(nombre: string, bytes: Uint8Array): Promise<
   let texto = '';
   if (ext === 'pdf') texto = (await leerPdf(bytes)).texto;
   else if (ext === 'txt' || ext === 'csv' || ext === 'md') texto = new TextDecoder().decode(bytes);
-  else if (ext === 'docx') texto = partesDeZip(bytes, /^word\/document\.xml$/).map((x) => textoDeXml(x, 'w:t')).join('\n');
+  else if (ext === 'docx') texto = partesDeZip(bytes, /^word\/document\.xml$/).map((x) => textoDeXml(x, 'w')).join('\n');
   else if (ext === 'pptx') {
     const slides = partesDeZip(bytes, /^ppt\/slides\/slide\d+\.xml$/);
-    const textos = slides.map((x) => textoDeXml(x, 'a:t'));
+    const textos = slides.map((x) => textoDeXml(x, 'a'));
     // Diapositivas que son solo fotos: sin este aviso volvería "[Diapositiva 1] [Diapositiva 2]" y nada más.
     if (slides.length && !textos.some(Boolean)) throw new Error('las diapositivas no tienen texto (son solo imágenes)');
     texto = textos.map((t, i) => `[Diapositiva ${i + 1}] ${t}`).join('\n');
