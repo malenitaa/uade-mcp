@@ -31,16 +31,40 @@ export function parseLinksNovedades(html: string): string[] {
   return [...new Set(ids)];
 }
 
+// El cuerpo de la novedad, sin el recuadro que lista las demás.
+const cuerpo = ($: cheerio.CheerioAPI) => {
+  const panel = $('[id$="Pnl_Novedad"]');
+  return panel.length ? panel : $('body');
+};
+
 // Adjuntos .xlsx de una novedad cuyo título o link hable de "previos".
-export function parseAdjuntoPrevios(html: string): string | null {
+export function parseAdjuntosPrevios(html: string): string[] {
   const $ = cheerio.load(html);
-  const titulo = norm(clean($('h1, h2, h3, h4').text()));
-  const links = $('a[href*="/DocsDownload/"]').filter((_, a) => /\.xlsx?$/i.test($(a).attr('href') ?? ''));
-  const elegido = links.filter((_, a) => /previo/i.test(($(a).attr('href') ?? '') + $(a).text())).first();
-  const href = (elegido.length ? elegido : /EXAMENES PREVIOS/.test(titulo) ? links.first() : elegido).attr('href');
-  if (!href) return null;
-  const u = new URL(href, 'https://www.webcampus.uade.edu.ar');
-  return /^\/DocsDownload\/Novedades\/[\w.-]+\.xlsx?$/i.test(u.pathname) ? u.pathname : null;
+  const novedad = cuerpo($);
+  const dePrevios = /EXAMENES PREVIOS/.test(norm(clean(novedad.find('h1, h2, h3, h4').text())));
+  const paths = novedad.find('a[href*="/DocsDownload/"]')
+    .filter((_, a) => dePrevios || /previo/i.test(($(a).attr('href') ?? '') + $(a).text()))
+    .map((_, a) => new URL($(a).attr('href')!, 'https://www.webcampus.uade.edu.ar').pathname)
+    .get()
+    .filter((p) => /^\/DocsDownload\/Novedades\/[\w.-]+\.xlsx?$/i.test(p));
+  return [...new Set(paths)];
+}
+
+export const parseAdjuntoPrevios = (html: string): string | null => parseAdjuntosPrevios(html)[0] ?? null;
+
+const MESES = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', 'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'];
+
+// "Actualizado al 18 de diciembre", como lo escribe UADE en la novedad. Suele venir sin año.
+export interface Actualizado {
+  mesDia: string; // mm-dd
+  anio: number | null;
+}
+export function parseActualizado(html: string): Actualizado | null {
+  const $ = cheerio.load(html);
+  const m = norm(clean(cuerpo($).text())).match(new RegExp(`ACTUALIZADO AL (\\d{1,2}) DE (${MESES.join('|')})(?: DEL? (\\d{4}))?`));
+  if (!m) return null;
+  const mes = MESES.indexOf(m[2]!) + 1;
+  return { mesDia: `${String(mes).padStart(2, '0')}-${m[1]!.padStart(2, '0')}`, anio: m[3] ? Number(m[3]) : null };
 }
 
 function fecha(v: unknown): string | null {
@@ -176,4 +200,72 @@ export function coincide(e: ExamenPrevio, consulta: string): boolean {
   const q = consulta.trim();
   if (MATERIA.test(q.toUpperCase())) return e.codigo.replace(/^[A-Z]/i, '') === q.replace(/^[A-Z]/i, '');
   return coincideNombre(e.materia, q) !== null;
+}
+
+// Un Excel de previos publicado. Puede haber varios a la vez: el llamado en curso y el que viene, uno
+// por sede, o una versión corregida de otro.
+export interface Cronograma {
+  archivo: string;
+  desde: string | null; // primera y última mesa, ISO
+  hasta: string | null;
+  actualizadoAl: string | null; // ISO
+  examenes: ExamenPrevio[];
+}
+
+export function cronograma(path: string, examenes: ExamenPrevio[], actualizado: Actualizado | null): Cronograma {
+  const fechas = examenes.map((e) => e.fecha).filter((f) => f !== null).sort();
+  const hasta = fechas.at(-1) ?? null;
+  // Sin año, es la última vez que pasó ese día antes de la última mesa.
+  const anio = actualizado?.anio ?? (actualizado && hasta ? Number(hasta.slice(0, 4)) - (actualizado.mesDia > hasta.slice(5) ? 1 : 0) : null);
+  return {
+    archivo: path.split('/').pop()!,
+    desde: fechas[0] ?? null,
+    hasta,
+    actualizadoAl: anio ? `${anio}-${actualizado!.mesDia}` : null,
+    examenes,
+  };
+}
+
+// El llamado (año y bimestre: febrero-marzo, abril-mayo… noviembre-diciembre) de la mayoría de las mesas.
+function llamado(c: Cronograma): string | undefined {
+  const cuenta = new Map<string, number>();
+  for (const { fecha: f } of c.examenes) {
+    if (!f) continue;
+    const mes = Number(f.slice(5, 7));
+    const k = `${f.slice(0, 4)}/${mes >= 11 ? 6 : Math.floor(mes / 2)}`;
+    cuenta.set(k, (cuenta.get(k) ?? 0) + 1);
+  }
+  return [...cuenta].sort((a, b) => b[1] - a[1])[0]?.[0];
+}
+
+// Dos versiones de un cronograma: mismo llamado y más de la mitad de las mesas en común. La mesa se
+// reconoce por la clase y no por la fecha, que es lo que una corrección suele cambiar. Dos Excel del
+// mismo llamado sin mesas en común (uno por sede) no son versiones.
+function mismoCronograma(a: Cronograma, b: Cronograma): boolean {
+  if (llamado(a) !== llamado(b)) return false;
+  const mesas = (c: Cronograma) => new Set(c.examenes.map((e) => `${e.codigo}|${e.clase ?? e.sede}`));
+  const [x, y] = [mesas(a), mesas(b)];
+  return [...x].filter((m) => y.has(m)).length * 2 > Math.max(x.size, y.size);
+}
+
+// Saca las versiones viejas de un mismo cronograma. Cuál es más nueva lo dice la fecha que publica UADE
+// ("Actualizado al…"); si falta o es la misma no se elige: quedan las dos, sin repetir las mesas iguales.
+export function vigentes(todos: Cronograma[]): { cronogramas: Cronograma[]; avisos: string[] } {
+  const avisos: string[] = [];
+  const quedan: Cronograma[] = [];
+  const nuevosPrimero = [...todos].sort((a, b) => (b.actualizadoAl ?? '').localeCompare(a.actualizadoAl ?? ''));
+  for (const c of nuevosPrimero) {
+    const versiones = quedan.filter((q) => mismoCronograma(q, c));
+    if (versiones.some((v) => v.actualizadoAl && c.actualizadoAl && v.actualizadoAl > c.actualizadoAl)) continue;
+    if (versiones.length) avisos.push(`${[...versiones, c].map((v) => v.archivo).join(' y ')} parecen versiones del mismo cronograma y UADE no dice cuál es más nueva: si una mesa sale con datos distintos en cada una, confirmala en WebCampus.`);
+    quedan.push(c);
+  }
+  const vistas = new Set<string>();
+  const cronogramas = quedan
+    .sort((a, b) => (a.desde ?? '').localeCompare(b.desde ?? ''))
+    .map((c) => ({ ...c, examenes: c.examenes.filter((e) => {
+      const k = JSON.stringify(e);
+      return !vistas.has(k) && vistas.add(k);
+    }) }));
+  return { cronogramas, avisos };
 }
