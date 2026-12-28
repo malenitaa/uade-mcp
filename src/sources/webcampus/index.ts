@@ -32,12 +32,18 @@ const ID = /^\d{1,12}$/;
 
 type ExamenConCronograma = ExamenPrevio & { cronograma: string };
 
+// Lo que hay publicado, sin nada de la persona.
+export interface CronogramasPrevios {
+  cronogramas: Cronograma[];
+  avisos: string[]; // qué no se pudo leer, o qué versión no se pudo elegir
+  incompleto: boolean; // algo falló al leer: conviene reintentar pronto
+}
+
 export interface ExamenesPrevios {
   cronogramas: Omit<Cronograma, 'examenes'>[];
   filtro: string;
   examenes: (ExamenConCronograma & { tuSituacion?: string })[];
-  avisos?: string[]; // qué no se pudo leer, o qué versión no se pudo elegir
-  incompleto?: true; // algo falló al leer: conviene reintentar pronto
+  avisos?: string[];
 }
 
 export class WebCampus {
@@ -206,7 +212,7 @@ export class WebCampus {
 
   // Todos los Excel de "Exámenes Previos" que haya en las novedades. Lo que falla se anota y no frena
   // al resto; la sesión vencida sí.
-  private async cronogramasPrevios(): Promise<{ cronogramas: Cronograma[]; avisos: string[]; incompleto: boolean }> {
+  async cronogramasPrevios(): Promise<CronogramasPrevios> {
     const ids = new Set<string>();
     for (const p of ['/HomeWC.aspx', '/MiContenido/Novedades.aspx?EsDC=False']) {
       parseLinksNovedades((await this.client.get(p)).html).forEach((id) => ids.add(id));
@@ -239,16 +245,18 @@ export class WebCampus {
   }
 
   // Los exámenes de todos los cronogramas publicados. Sin filtros, los de las materias con final
-  // pendiente o que estás cursando.
-  async examenesPrevios(consulta?: string): Promise<ExamenesPrevios> {
-    const { cronogramas, avisos, incompleto } = await this.cronogramasPrevios();
+  // pendiente o que estás cursando. Quien tenga una copia de lo publicado o del historial la pasa.
+  async examenesPrevios(
+    consulta?: string,
+    leer: { publicado(): Promise<CronogramasPrevios>; historial(): Promise<Historial> } = { publicado: () => this.cronogramasPrevios(), historial: () => this.historial() },
+  ): Promise<ExamenesPrevios> {
+    const { cronogramas, avisos } = await leer.publicado();
     const todos: ExamenConCronograma[] = cronogramas.flatMap((c) => c.examenes.map((e) => ({ ...e, cronograma: c.archivo })));
     const comun = {
       cronogramas: cronogramas.map(({ examenes: _e, ...c }) => c),
       ...(avisos.length ? { avisos } : {}),
-      ...(incompleto ? { incompleto } : {}),
     };
-    const h = await this.historial();
+    const h = await leer.historial();
     const situacion = (e: ExamenPrevio) => h.materias.find((m) => coincide(e, m.codigo))?.situacion;
 
     if (consulta) {

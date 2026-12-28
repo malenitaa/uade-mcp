@@ -7,7 +7,7 @@ vi.mock('../src/cache/cache.js', () => ({
   TTL: { corto: 3, medio: 12, dia: 24, semana: 168, mes: 720, fallo: 1 },
   cache: { get: async (_k: string, ttl: number, fn: () => Promise<unknown>, ttlDe?: (v: unknown) => number) => {
     const value = await fn();
-    guardado.ttl = ttlDe ? Math.min(ttl, ttlDe(value)) : ttl;
+    if (ttlDe) guardado.ttl = Math.min(ttl, ttlDe(value)); // la de los cronogramas
     return { value, actualizado: '2026-12-21T00:00' };
   } },
 }));
