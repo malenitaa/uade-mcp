@@ -5,7 +5,8 @@ import { parseEvento, parseEventos, parseHome, parseNovedad, type Evento, type E
 import { parseClasesDeConsulta, type ClasesDeConsulta } from './consultas.js';
 import { buscarPorNombre, coincideNombre } from './nombres.js';
 import { programa as leerPrograma, type Modalidad, type Programa } from './programas.js';
-import { coincide, parseAdjuntoPrevios, parseLinksNovedades, parsePreviosXlsx, type ExamenPrevio } from './previos.js';
+import { coincide, cronograma, parseActualizado, parseAdjuntosPrevios, parseLinksNovedades, parsePreviosXlsx, vigentes, type Cronograma, type ExamenPrevio } from './previos.js';
+import { SessionExpiredError } from '../../net/session.js';
 import {
   parsePlanificacion,
   type Planificacion,
@@ -28,6 +29,22 @@ import {
 import { ErrorDeUso } from '../../error-de-uso.js';
 
 const ID = /^\d{1,12}$/;
+
+type ExamenConCronograma = ExamenPrevio & { cronograma: string };
+
+// Lo que hay publicado, sin nada de la persona.
+export interface CronogramasPrevios {
+  cronogramas: Cronograma[];
+  avisos: string[]; // qué no se pudo leer, o qué versión no se pudo elegir
+  incompleto: boolean; // algo falló al leer: conviene reintentar pronto
+}
+
+export interface ExamenesPrevios {
+  cronogramas: Omit<Cronograma, 'examenes'>[];
+  filtro: string;
+  examenes: (ExamenConCronograma & { tuSituacion?: string })[];
+  avisos?: string[];
+}
 
 export class WebCampus {
   constructor(private readonly client = new WebCampusClient()) {}
@@ -195,23 +212,53 @@ export class WebCampus {
     return clases.filter((c) => c.codigo === materia || c.codigo.replace(/^[A-Z]/, '') === materia);
   }
 
-  // Busca la novedad de "Exámenes Previos" y lee su Excel. Sin filtros devuelve los exámenes de
-  // las materias con final pendiente o que estás cursando.
-  async examenesPrevios(
-    consulta?: string,
-  ): Promise<{ archivo: string; filtro: string; examenes: (ExamenPrevio & { tuSituacion?: string })[] }> {
+  // Todos los Excel de "Exámenes Previos" que haya en las novedades. Lo que falla se anota y no frena
+  // al resto; la sesión vencida sí.
+  async cronogramasPrevios(): Promise<CronogramasPrevios> {
     const ids = new Set<string>();
     for (const p of ['/HomeWC.aspx', '/MiContenido/Novedades.aspx?EsDC=False']) {
       parseLinksNovedades((await this.client.get(p)).html).forEach((id) => ids.add(id));
     }
-    let archivo: string | null = null;
+    const leidos = new Map<string, Cronograma | null>(); // null: no se pudo leer
+    const fallas: { error: unknown; aviso: string }[] = [];
+    const intentar = async <T>(aviso: string, fn: () => Promise<T>): Promise<T | null> => {
+      try {
+        return await fn();
+      } catch (error) {
+        if (error instanceof SessionExpiredError) throw error;
+        fallas.push({ error, aviso });
+        return null;
+      }
+    };
     for (const id of ids) {
-      archivo = parseAdjuntoPrevios((await this.client.get(`/MiContenido/Novedades.aspx?Id=${id}&EsDC=False`)).html);
-      if (archivo) break;
+      const html = await intentar(`No se pudo abrir la novedad ${id} de WebCampus: si tenía un cronograma de previos, falta acá.`, async () =>
+        (await this.client.get(`/MiContenido/Novedades.aspx?Id=${id}&EsDC=False`)).html);
+      if (html === null) continue;
+      for (const path of parseAdjuntosPrevios(html)) {
+        if (leidos.has(path)) continue;
+        leidos.set(path, await intentar(`No se pudo leer ${path.split('/').pop()}: faltan sus mesas. Está en las novedades de WebCampus.`, async () =>
+          cronograma(path, await parsePreviosXlsx((await this.client.get(path)).bytes), parseActualizado(html))));
+      }
     }
-    if (!archivo) throw new Error('No encontré una novedad con el cronograma de exámenes previos publicado.');
-    const todos = await parsePreviosXlsx((await this.client.get(archivo)).bytes);
-    const h = await this.historial();
+    const buenos = [...leidos.values()].filter((c) => c !== null);
+    if (!buenos.length) throw fallas[0]?.error ?? new Error('No encontré una novedad con el cronograma de exámenes previos publicado.');
+    const { cronogramas, avisos } = vigentes(buenos);
+    return { cronogramas, avisos: [...fallas.map((f) => f.aviso), ...avisos], incompleto: fallas.length > 0 };
+  }
+
+  // Los exámenes de todos los cronogramas publicados. Sin filtros, los de las materias con final
+  // pendiente o que estás cursando. Quien tenga una copia de lo publicado o del historial la pasa.
+  async examenesPrevios(
+    consulta?: string,
+    leer: { publicado(): Promise<CronogramasPrevios>; historial(): Promise<Historial> } = { publicado: () => this.cronogramasPrevios(), historial: () => this.historial() },
+  ): Promise<ExamenesPrevios> {
+    const { cronogramas, avisos } = await leer.publicado();
+    const todos: ExamenConCronograma[] = cronogramas.flatMap((c) => c.examenes.map((e) => ({ ...e, cronograma: c.archivo })));
+    const comun = {
+      cronogramas: cronogramas.map(({ examenes: _e, ...c }) => c),
+      ...(avisos.length ? { avisos } : {}),
+    };
+    const h = await leer.historial();
     const situacion = (e: ExamenPrevio) => h.materias.find((m) => coincide(e, m.codigo))?.situacion;
 
     if (consulta) {
@@ -220,14 +267,14 @@ export class WebCampus {
       const deTuPlan = encontrados.filter((e) => situacion(e));
       const examenes = (deTuPlan.length ? deTuPlan : encontrados).map((e) => ({ ...e, tuSituacion: situacion(e) }));
       return {
-        archivo,
+        ...comun,
         filtro: deTuPlan.length ? `${consulta} (solo materias de tu plan)` : `${consulta} (ninguna es de tu plan; se muestran todas)`,
         examenes,
       };
     }
     const mias = h.materias.filter((m) => m.situacion === 'final_pendiente' || m.situacion === 'cursando');
     return {
-      archivo,
+      ...comun,
       filtro: `tus materias con final pendiente o cursando: ${mias.map((m) => m.codigo).join(', ')}`,
       examenes: todos.filter((e) => mias.some((m) => coincide(e, m.codigo))).map((e) => ({ ...e, tuSituacion: situacion(e) })),
     };

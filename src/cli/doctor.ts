@@ -165,7 +165,8 @@ export async function doctor(opciones: { json?: boolean } = {}): Promise<void> {
   await push('exámenes previos (Excel)', ['webcampus_exam_schedule'], async () => {
     try {
       const e = await wc.examenesPrevios();
-      return ['ok', `cronograma encontrado, ${e.examenes.length} exámenes de tus materias`];
+      const detalle = `${e.cronogramas.length} cronogramas, ${e.examenes.length} exámenes de tus materias`;
+      return e.avisos ? ['aviso', `${detalle}. ${e.avisos.join(' ')}`] : ['ok', detalle];
     } catch (err) {
       if (/No encontré una novedad/.test((err as Error).message)) return ['aviso', 'UADE no tiene publicado un cronograma de previos ahora'];
       throw err;

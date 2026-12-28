@@ -15,6 +15,7 @@ import { PLAN } from '../codigos.js';
 import { cache, TTL } from '../cache/cache.js';
 import { UNTRUSTED_NOTE } from '../untrusted.js';
 import { CON_IMAGENES, READ_ONLY, run } from './common.js';
+import { avisoDeCopia } from './ventanas.js';
 
 const MAX_PROGRAMA = 20_000; // caracteres; los programas medidos (11/2026) tienen 10.000 a 15.000
 
@@ -37,6 +38,27 @@ function resumirHistorial(materias: MateriaHistorial[]) {
     cursando: de('cursando').map((m) => `${m.codigo} ${m.nombre}`),
     sinCursar: de('sin_cursar').map((m) => `${m.codigo} ${m.nombre} (${m.anio.toLowerCase()})`),
   };
+}
+
+// Los cronogramas se bajan una vez para todas las consultas; con algo sin leer se guardan poco tiempo,
+// para reintentar pronto. El historial se pide siempre (plazo 0): su copia sale solo si UADE no contesta.
+// La usa también pia.ts.
+export async function leerPrevios(wc: WebCampus, consulta?: string) {
+  let actualizado = '';
+  let historialActualizado = '';
+  const value = await wc.examenesPrevios(consulta, {
+    publicado: async () => {
+      const r = await cache.get('previos:publicado', TTL.medio, () => wc.cronogramasPrevios(), (p) => (p.incompleto ? TTL.fallo : TTL.medio));
+      actualizado = r.actualizado;
+      return r.value;
+    },
+    historial: async () => {
+      const r = await cache.get('previos:historial', 0, () => wc.historial());
+      historialActualizado = r.actualizado;
+      return r.value;
+    },
+  });
+  return { value, actualizado, historialActualizado };
 }
 
 export function registerWebCampusTools(server: McpServer, granted: ReadonlySet<Permission>, wc = new WebCampus()): void {
@@ -126,8 +148,8 @@ export function registerWebCampusTools(server: McpServer, granted: ReadonlySet<P
     },
     ({ query }) =>
       read(async () => {
-        const { value: r, actualizado } = await cache.get(`previos:${query ?? ''}`, TTL.medio, () => wc.examenesPrevios(query));
-        return { actualizado, aviso: UNTRUSTED_NOTE, filtro: r.filtro, examenes: r.examenes.map((e) => ({ ...e, aula: e.aula === 'A/C' ? 'a confirmar' : e.aula })) };
+        const { value: r, actualizado, historialActualizado } = await leerPrevios(wc, query);
+        return { actualizado, aviso: UNTRUSTED_NOTE, avisoDeCopia: avisoDeCopia('tu situación en cada materia sale', historialActualizado), avisosDeCronogramas: r.avisos, cronogramas: r.cronogramas, filtro: r.filtro, examenes: r.examenes.map((e) => ({ ...e, aula: e.aula === 'A/C' ? 'a confirmar' : e.aula })) };
       }),
   );
 
