@@ -3,9 +3,9 @@
 import { createServer, type Server } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { chromium, type BrowserContext } from 'playwright-core';
+import { chromium, type BrowserContext, type Page } from 'playwright-core';
 import { elegirNavegador } from '../src/net/browser.js';
-import { resumenPrevio, type FuentesPrevio } from '../src/sources/pia/alta.js';
+import { resumenClase, resumenPrevio, type FuentesPrevio } from '../src/sources/pia/alta.js';
 import { desdeElAlta, llevarAFinalizar } from '../src/sources/pia/navegador.js';
 import { CONTROLES } from '../src/sources/pia/parse.js';
 import { registerPiaTools } from '../src/tools/pia.js';
@@ -43,10 +43,10 @@ describe.skipIf(!navegador)('condiciones de la clase (navegador real, PIA de men
   afterAll(async () => { await ctx?.close(); server.close(); });
   beforeEach(() => { altas = 0; cambiar = (h) => h; cartel = ''; });
 
-  async function agregar() {
+  async function agregar(mientrasConfirma: (page: Page) => Promise<unknown> = async () => {}) {
     const resumenes: string[] = [];
     const page = await ctx.newPage();
-    const error = await llevarAFinalizar(page, `${origen}/InscripcionClaseBuscar.aspx?param=FICTICIO`, { codigo: '9.9.102', clase: '1616', turno: 'intensivo' }, async (r) => { resumenes.push(r); return true; }, origen)
+    const error = await llevarAFinalizar(page, `${origen}/InscripcionClaseBuscar.aspx?param=FICTICIO`, { codigo: '9.9.102', clase: '1616', turno: 'intensivo' }, async (r) => { resumenes.push(r); await mientrasConfirma(page); return true; }, origen)
       .then(() => null, (e: Error) => e.message);
     await page.close();
     return { resumenes, error };
@@ -61,7 +61,14 @@ describe.skipIf(!navegador)('condiciones de la clase (navegador real, PIA de men
     const r = await agregar();
     expect(r.resumenes).toEqual([]);
     expect(altas).toBe(0);
-    expect(r.error).toMatch(/condiciones.*No se agregó nada al carrito/);
+    expect(r.error).toMatch(/condiciones.*no agregó nada al carrito/);
+  });
+
+  it('si las condiciones cambian mientras la persona confirma, no agrega nada', async () => {
+    const r = await agregar((page) => page.evaluate(() => { document.querySelectorAll<HTMLInputElement>('input[name$="$hiddenOfertaAmpliadaDescripcion"]').forEach((i) => { i.value = 'Otras condiciones ficticias'; }); }));
+    expect(r.resumenes).toHaveLength(1);
+    expect(altas).toBe(0);
+    expect(r.error).toMatch(/cambió mientras confirmabas.*no agregó nada al carrito/);
   });
 
   // El cartel frena el alta hasta que alguien lo acepta, como el de PIA.
@@ -105,7 +112,7 @@ const ventana = (nombre: string, hasta: string) => ({ sede: null, nombre, tipo: 
 const mesa = (fecha: string) => ({ sede: 'S', codigo: '9.9.201', materia: 'MATERIA', fecha, hora: '18:30', aula: null, clase: null, docentes: [] });
 
 describe('regularidad y fecha de la mesa', () => {
-  const preparar = async (vencimientoRegularidad: string | null, fechas: string[], fechaRegularizacion = '2025-01-15') => {
+  const preparar = async (vencimientoRegularidad: string | null, fechas: string[], fechaRegularizacion: string | null = '2025-01-15') => {
     vi.useFakeTimers({ now: new Date('2026-12-28T12:00:00-03:00'), toFake: ['Date'] });
     try {
       const tools: Record<string, (a: object) => Promise<{ content: { text: string }[] }>> = {};
@@ -120,19 +127,37 @@ describe('regularidad y fecha de la mesa', () => {
   };
 
   it('vence antes de la mesa: lo dice, con el vencimiento y solo las fechas que no llegan', async () => {
-    const aviso = (await preparar('2027-01-31', ['2027-01-20', '2027-03-01'])).split('\n').find((l) => l.startsWith('OJO'))!;
-    expect(aviso).toContain('31/01/2027');
+    const aviso = (await preparar('2027-01', ['2027-01-20', '2027-03-01'])).split('\n').find((l) => l.startsWith('OJO'))!;
+    expect(aviso).toContain('01/2027');
     expect(aviso).toContain('01/03/2027');
     expect(aviso).not.toContain('20/01/2027');
-    expect(aviso).not.toMatch(/calculad/);
   });
   it('si el vencimiento está calculado, lo aclara', async () => {
-    expect(await preparar(null, ['2027-03-01'])).toMatch(/OJO.*15\/01\/2027.*calculad/);
+    expect(await preparar(null, ['2027-03-01'])).toMatch(/Regularidad: vale hasta 01\/2027.*calculad[^]*OJO.*01\/03\/2027/);
   });
   it('si alcanza, o vence en el mes de la mesa, no avisa', async () => {
-    expect(await preparar('2027-12-31', ['2027-03-01'])).not.toContain('OJO');
-    expect(await preparar('2027-03-01', ['2027-03-15'])).not.toContain('OJO');
+    expect(await preparar('2027-12', ['2027-03-01'])).not.toContain('OJO');
+    expect(await preparar('2027-03', ['2027-03-15'])).not.toContain('OJO');
   });
+  // La mesa que se confirma sale de PIA y puede no ser la del cronograma: el mes tiene que estar a la vista.
+  it('siempre dice hasta qué mes vale, como lo publica WebCampus, sin el formato interno', async () => {
+    const r = await preparar('2027-02', ['2027-01-20']);
+    expect(r).toContain('Regularidad: vale hasta 02/2027');
+    expect(r).not.toMatch(/2027-02|calculad/);
+  });
+  it('si no se sabe cuándo vence, lo dice', async () => {
+    expect(await preparar(null, ['2027-03-01'], null)).toMatch(/No se sabe hasta cuándo vale tu regularidad/);
+  });
+});
+
+it('una clase, con dos ventanas de materias abiertas: el resumen dice la elegida', async () => {
+  const [a, b] = ['Cuatrimestre', 'Verano'].map((n) => ({ ...ventana(n, '2027-02-20'), tipo: 'inscripcion' as const }));
+  const clase = { codigo: '9.9.201', materia: 'M', sede: 'S', clase: '1111', turno: 'NOCHE', dias: ['L'], horario: null, desde: null, hasta: null, regimenAprobacion: null };
+  const fuentes = { ventanas: async () => [a!, b!], oferta: async () => [clase] } as never;
+  const r = await resumenClase(fuentes, '9.9.201', '1111', b);
+  expect(r).toContain('Verano');
+  expect(r).not.toContain('Cuatrimestre');
+  expect(await resumenClase(fuentes, '9.9.201', '1111')).toMatch(/Cuatrimestre.*Verano/);
 });
 
 describe('dos ventanas de previos abiertas', () => {

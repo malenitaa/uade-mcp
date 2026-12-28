@@ -80,9 +80,13 @@ export async function llevarAFinalizar(page: Page, link: string, pedido: PedidoC
   if (!(await alta.count())) throw new ErrorDeUso(`La clase ${pedido.clase} de ${pedido.codigo} no tiene el botón "Agregar al carrito" en PIA (sin vacantes, ya inscripto o no habilitada).`);
   // Si no se puede leer si hay condiciones, o cuáles son, no se sigue: la persona las aceptaría sin verlas.
   const oculto = (nombre: string) => filaClase.locator(`input[name$="$hidden${nombre}"]`).inputValue({ timeout: 2_000 }).then(limpio, () => null);
-  const [ampliada, condiciones] = [await oculto('OfertaAmpliada'), await oculto('OfertaAmpliadaDescripcion')];
-  if (ampliada === null || condiciones === null || (ampliada === 'True' && !condiciones)) {
-    throw new ErrorDeUso(`No pude leer las condiciones que PIA pide aceptar para la clase ${pedido.clase} de ${pedido.codigo} (puede haber cambiado la pantalla). No se agregó nada al carrito: hacelo en la ventana de PIA, que te las muestra.`);
+  const leerCondiciones = async (): Promise<string | null> => {
+    const [ampliada, texto] = [await oculto('OfertaAmpliada'), await oculto('OfertaAmpliadaDescripcion')];
+    return ampliada === null || (ampliada === 'True' && !texto) ? null : texto;
+  };
+  const condiciones = await leerCondiciones();
+  if (condiciones === null) {
+    throw new ErrorDeUso(`No pude leer las condiciones que PIA pide aceptar para la clase ${pedido.clase} de ${pedido.codigo} (puede haber cambiado la pantalla). El MCP no agregó nada al carrito: hacelo en la ventana de PIA, que te las muestra.`);
   }
   const vacantes = limpio(await filaClase.locator('td.tdvacantes').innerText({ timeout: 2_000 }).catch(() => ''));
 
@@ -93,6 +97,8 @@ export async function llevarAFinalizar(page: Page, link: string, pedido: PedidoC
     'Después se abre la pantalla final con el carrito y el Resumen Arancelario. No se inscribe nada: los términos y Finalizar los apretás vos.',
   ].filter(Boolean).join('\n');
   if (!(await confirmar(resumen))) throw new ConfirmationError('No confirmaste. No se agregó nada al carrito.');
+  // La persona pudo tardar minutos, y la ventana es suya: se agrega solo si las condiciones siguen siendo las que leyó.
+  if ((await leerCondiciones()) !== condiciones) throw new ErrorDeUso(`La pantalla de PIA cambió mientras confirmabas y ya no muestra la clase ${pedido.clase} con las mismas condiciones. El MCP no agregó nada al carrito: volvé a pedirlo.`);
 
   return desdeElAlta(`la clase ${pedido.clase} de ${pedido.codigo}`, async () => {
     // 6. Alta al carrito. Si PIA pide aceptar las condiciones (ya mostradas y confirmadas), se acepta.
