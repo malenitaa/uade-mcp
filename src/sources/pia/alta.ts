@@ -17,7 +17,8 @@ export interface FuentesPrevio {
   examenes(materia: string): Promise<ExamenPrevio[]>;
   // Si se puede rendir según historial + correlativas (uade_eligible_subjects).
   // `aviso`: se arma el resumen igual, pero hay algo que no se pudo confirmar (regularidad vencida).
-  puedeRendir(materia: string): Promise<{ ok: boolean; motivo?: string; aviso?: string }>;
+  // `vence`: hasta cuándo vale la regularidad (ISO), para compararla con la fecha de cada mesa.
+  puedeRendir(materia: string): Promise<{ ok: boolean; motivo?: string; aviso?: string; vence?: { fecha: string; calculado: boolean } }>;
 }
 
 const ddmmaaaa = (iso: string | null): string => {
@@ -54,22 +55,27 @@ export async function resumenClase(fuentes: FuentesClase, materia: string, clase
   ].join('\n');
 }
 
-export async function resumenPrevio(fuentes: FuentesPrevio, materia: string): Promise<string> {
-  const ventana = (await fuentes.ventanas()).find((v) => v.tipo === 'examenes' && v.abierta);
-  if (!ventana) throw new Error('No hay ninguna ventana de inscripción a exámenes previos abierta ahora.');
+// `elegida`: la ventana que se va a abrir. Sin ella van todas las abiertas, sin elegir una.
+export async function resumenPrevio(fuentes: FuentesPrevio, materia: string, elegida?: VentanaInscripcion): Promise<string> {
+  const abiertas = elegida ? [elegida] : (await fuentes.ventanas()).filter((v) => v.tipo === 'examenes' && v.abierta);
+  if (!abiertas.length) throw new Error('No hay ninguna ventana de inscripción a exámenes previos abierta ahora.');
   const puede = await fuentes.puedeRendir(materia);
   if (!puede.ok) throw new ErrorDeUso(`Según tu historial y las correlativas no podés rendir ${materia}: ${puede.motivo}.`);
   // Sin la letra: salen la mesa presencial y la online, y cada una se muestra con su código.
   const examenes = await fuentes.examenes(sinLetra(materia));
   if (!examenes.length) throw new ErrorDeUso(`No encontré ${materia} en el cronograma de previos publicado.`);
+  // Por mes, como la elegibilidad: la mesa del mismo mes en que vence no se da por perdida.
+  const { vence } = puede;
+  const tarde = vence ? [...new Set(examenes.map((e) => e.fecha).filter((f) => f !== null && f.slice(0, 7) > vence.fecha.slice(0, 7)))] : [];
   const codigos = [...new Set(examenes.map((e) => e.codigo))];
   const lineas = examenes.map((e) => `${codigos.length > 1 ? `${e.codigo} · ` : ''}${e.sede} · ${ddmmaaaa(e.fecha)}${e.hora ? ` ${e.hora}` : ''}${e.clase ? ` · clase ${e.clase}` : ''}${e.aula ? ` · aula ${e.aula}` : ''}`);
   return [
     'INSCRIPCIÓN A EXAMEN PREVIO: todavía no se hizo nada.',
     `Materia: ${examenes[0]!.materia} (${codigos.join(' y ')})`,
     ...(puede.aviso ? [puede.aviso] : []),
+    ...(tarde.length ? [`OJO: tu regularidad vence el ${ddmmaaaa(vence!.fecha)}${vence!.calculado ? ' (WebCampus no publica la fecha: está calculada a 2 años de la regularización)' : ''}, antes de estas mesas: ${tarde.map(ddmmaaaa).join(', ')}. No se pudo confirmar que puedas rendir en ellas: consultalo antes de inscribirte.`] : []),
     `Fechas en el cronograma: ${lineas.join('; ')}`,
-    `Ventana: ${ventana.nombre}, del ${ddmmaaaa(ventana.desde)} al ${ddmmaaaa(ventana.hasta)}. Cada examen puede cerrar antes: PIA muestra el límite.`,
+    `${abiertas.length > 1 ? 'Ventanas abiertas' : 'Ventana'}: ${abiertas.map((v) => `${v.nombre}, del ${ddmmaaaa(v.desde)} al ${ddmmaaaa(v.hasta)}`).join('; ')}. Cada examen puede cerrar antes: PIA muestra el límite.`,
     'Consecuencias: al Finalizar se factura el derecho a examen (PIA muestra el monto y el vencimiento en la última pantalla) y la inscripción a examen no se puede dar de baja.',
     PASOS_FINALES,
   ].join('\n');

@@ -79,7 +79,8 @@ export function registerPiaTools(
       const [h, c] = await Promise.all([cache.get('historial:', TTL.dia, () => wc.historial()), cache.get('correlativas:', TTL.semana, () => wc.correlativas())]);
       const e = elegibilidad(leido(avisos, 'el historial sale', h).materias, leido(avisos, 'las correlativas salen', c));
       const esta = (m: { codigo: string }) => sinLetra(m.codigo) === sinLetra(materia);
-      if (e.rendir.some(esta)) return { ok: true };
+      const r = e.rendir.find(esta);
+      if (r) return { ok: true, vence: r.venceRegularidad ? { fecha: r.venceRegularidad, calculado: !h.value.materias.find(esta)?.vencimientoRegularidad } : undefined };
       // Regularidad vencida: UADE puede dar prórrogas, así que no se rechaza, pero tampoco se da por bueno.
       const v = e.rendirVencidas.find(esta);
       if (v) return { ok: true, aviso: `OJO: ${v.calculado ? 'la regularidad de esta materia habría vencido (WebCampus no publica la fecha: está calculada a 2 años de la regularización)' : 'según WebCampus la regularidad de esta materia venció'}: ${toArgentineDates(v.venceRegularidad)}. No se pudo confirmar que puedas rendirla: consultalo antes de inscribirte (la inscripción a examen se factura y no se puede dar de baja).` };
@@ -265,7 +266,7 @@ export function registerPiaTools(
         }
         const pantalla = 'Nada se envió: la persona revisa la pantalla final en la ventana y aprieta Finalizar si está de acuerdo (o Cancelar / Volver, o borra del carrito).';
         if (kind === 'exam') {
-          const resumen = await resumenPrevio(fuentesPrevio(avisos), subject);
+          const resumen = await resumenPrevio(fuentesPrevio(avisos), subject, ventana);
           const link = ventana.link;
           const r = await conVentana(async () => llevarAFinalExamen(await pagina('examenes'), link, { codigo: subject, clase: classNumber }, (detalle) => confirmar(`${resumen}\n\n${detalle}`)));
           return r.pantalla === 'terminos'
