@@ -8,6 +8,7 @@ import { elegibilidad, notaRegularidadVencida } from '../sources/planificador/el
 import { MAX_MATERIAS, planificar, sedesPorMateria, variadas } from '../sources/planificador/index.js';
 import { semanaHtml, semanaIcs } from '../sources/planificador/semana.js';
 import { buildSemanaLink } from '../sources/planificador/link.js';
+import { ofertaEnTurno } from '../sources/planificador/index.js';
 import { openInBrowser } from '../net/open-browser.js';
 import { guardarEnSalida, openGeneratedFile } from '../net/open-browser.js';
 import { WebCampus } from '../sources/webcampus/index.js';
@@ -167,7 +168,7 @@ export function registerInscripcionesTools(
     'webcampus_class_offering',
     {
       title: 'Classes offered for a subject',
-      description: 'Class schedule published in WebCampus (usually next term; if the next one is not published yet, it is the current one: check the dates). No subject: subjects offered for the degree. With subject code: its classes (campus, shift, weekdays, time, dates, how it is passed). Does not say what a class costs or its withdrawal deadline: that is pia_prepare_enrollment.',
+      description: 'Class schedule published in WebCampus (usually next term; if the next one is not published yet, it is the current one: check the dates). No subject: subjects offered for the degree. With subject code: its classes (campus, shift, weekdays, time, dates, how it is passed). The withdrawal deadline is in pia_prepare_enrollment. Costs are not here: official fees in uade_tuition, the exact amount on PIA\'s final screen.',
       inputSchema: {
         subject: z.string().regex(MATERIA).optional().describe('code, e.g. 3.4.071'),
         shift: z.enum(['MAÑANA', 'TARDE', 'NOCHE', 'ONLINE']).optional(),
@@ -181,7 +182,7 @@ export function registerInscripcionesTools(
           return { actualizado: r.actualizado, materias: r.value.map((m) => `${m.codigo} ${m.nombre}`) };
         }
         const r = await cache.get(`oferta:${subject}`, TTL.medio, async () => wc.oferta(await insc.linkProgramacion(), subject));
-        return { actualizado: r.actualizado, clases: shift ? r.value.filter((c) => c.turno.toUpperCase().includes(shift)) : r.value };
+        return { actualizado: r.actualizado, ...ofertaEnTurno(subject, r.value, shift) };
       }),
   );
 
