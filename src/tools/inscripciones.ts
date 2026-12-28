@@ -5,7 +5,7 @@ import type { Permission } from '../auth/permissions.js';
 import { Inscripciones, INSCRIPCIONES } from '../sources/inscripciones/index.js';
 import { MAX_BYTES_IMAGEN } from '../sources/docs/leer.js';
 import { elegibilidad, notaRegularidadVencida } from '../sources/planificador/elegibilidad.js';
-import { MAX_MATERIAS, planificar, sedesPorMateria, variadas } from '../sources/planificador/index.js';
+import { esIntensivo, MAX_MATERIAS, planificar, sedesPorMateria, variadas } from '../sources/planificador/index.js';
 import { semanaHtml, semanaIcs } from '../sources/planificador/semana.js';
 import { buildSemanaLink } from '../sources/planificador/link.js';
 import { openInBrowser } from '../net/open-browser.js';
@@ -417,11 +417,14 @@ export function turnoDeCursada(horarios: (string | null)[]): string | null {
 // De qué cuatrimestre es la programación de clases: WebCampus muestra la del cuatrimestre en curso
 // hasta que publica la del siguiente. Se avisa para que nadie arme la semana con horarios viejos.
 export function periodoProgramacion(clases: ClaseOfertada[], hoy = new Date()): { desde: string; hasta: string; aviso: string } | null {
-  const desdes = clases.map((c) => c.desde).filter((d): d is string => !!d).sort();
-  const hastas = clases.map((c) => c.hasta).filter((d): d is string => !!d).sort();
+  // Un intensivo de verano ya empezado no hace "en curso" a la cursada de marzo: cuentan solo si no hay otra cosa.
+  const semanales = clases.filter((c) => !esIntensivo(c));
+  const cuentan = semanales.length ? semanales : clases;
+  const desdes = cuentan.map((c) => c.desde).filter((d): d is string => !!d).sort();
+  const hastas = cuentan.map((c) => c.hasta).filter((d): d is string => !!d).sort();
   if (!desdes.length || !hastas.length) return null;
   const desde = desdes[0]!, hasta = hastas[hastas.length - 1]!;
-  const hoyIso = hoy.toISOString().slice(0, 10);
+  const hoyIso = new Date(hoy.getTime() - 3 * 60 * 60 * 1000).toISOString().slice(0, 10); // la fecha en Buenos Aires (UTC-3)
   const f = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
   const aviso = desde <= hoyIso
     ? `Ojo: la programación publicada es la del cuatrimestre en curso (${f(desde)} al ${f(hasta)}). La del próximo todavía no está; los horarios pueden cambiar.`
