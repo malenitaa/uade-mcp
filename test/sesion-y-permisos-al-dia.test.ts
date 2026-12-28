@@ -1,0 +1,111 @@
+// Lo que se corta desde la terminal con el MCP abierto (la sesión, un permiso) queda cortado.
+// Carpeta de datos temporal, llavero en memoria y sin red: nada real se toca.
+import { writeFileSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const amb = vi.hoisted(() => {
+  const fs = process.getBuiltinModule('node:fs'), os = process.getBuiltinModule('node:os'), path = process.getBuiltinModule('node:path');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'uade-al-dia-'));
+  process.env.UADE_MCP_HOME = home;
+  process.env.UADE_MCP_AVISO_VERSION = '0';
+  return { home, llavero: new Map<string, string>() };
+});
+vi.mock('@napi-rs/keyring', () => ({
+  Entry: class {
+    k: string;
+    constructor(s: string, c: string) { this.k = `${s}/${c}`; }
+    getPassword() { return amb.llavero.get(this.k) ?? null; }
+    setPassword(v: string) { amb.llavero.set(this.k, v); }
+    deletePassword() { return amb.llavero.delete(this.k); }
+  },
+}));
+const sesion = (cookie: string) => amb.llavero.set('uade-mcp/webcampus', JSON.stringify({ cookie, savedAt: '2030-01-01T00:00:00.000Z' }));
+const guardada = () => { const s = amb.llavero.get('uade-mcp/webcampus'); return s ? (JSON.parse(s) as { cookie: string }).cookie : null; };
+beforeEach(() => { amb.llavero.clear(); vi.spyOn(console, 'log').mockImplementation(() => {}); });
+afterEach(() => { vi.resetModules(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+describe('una respuesta que llega tarde', () => {
+  // Sale un pedido, pasa algo con la sesión y recién después contesta WebCampus, con cookies.
+  async function mientras(cambio: () => void) {
+    sesion('sesion=A');
+    let responder!: (r: Response) => void;
+    vi.stubGlobal('fetch', () => new Promise<Response>((r) => { responder = r; }));
+    const { WebCampusClient } = await import('../src/sources/webcampus/client.js');
+    const pedido = new WebCampusClient().get('/HomeWC.aspx');
+    cambio();
+    responder(new Response('<html>ok</html>', { headers: { 'set-cookie': 'extra=1; path=/' } }));
+    return (await pedido).html;
+  }
+  it('después de logout, no vuelve a guardar la sesión', async () => {
+    expect(await mientras(() => amb.llavero.clear())).toContain('ok');
+    expect(guardada()).toBeNull();
+  });
+  it('si entró otra persona o la sesión se renovó, no pisa la nueva ni le mezcla cookies', async () => {
+    await mientras(() => sesion('sesion=B'));
+    expect(guardada()).toBe('sesion=B');
+  });
+  it('si no cambió nada, guarda las cookies nuevas, como siempre', async () => {
+    await mientras(() => {});
+    expect(guardada()).toBe('sesion=A; extra=1');
+  });
+  it('PIA, que arranca sin cookies y las tiene solo en memoria, las sigue guardando', async () => {
+    const { memoryStore, SessionClient } = await import('../src/net/session.js');
+    const store = memoryStore();
+    vi.stubGlobal('fetch', async () => new Response('ok', { headers: { 'set-cookie': 'pia=1; path=/' } }));
+    await new SessionClient({ nombre: 'PIA', origin: 'https://inscripcionespia.uade.edu.ar', esLogin: () => false, sesionPorUrl: true }, store).get('/InscripcionClaseBuscar.aspx');
+    expect(store.load()).toBe('pia=1');
+  });
+});
+
+describe('permisos con el MCP abierto', () => {
+  const permisos = (...p: string[]) => writeFileSync(join(amb.home, 'config.json'), JSON.stringify({ permisos: p }));
+  async function abrir() {
+    const pedidos: string[] = [];
+    vi.stubGlobal('fetch', async (u: URL) => { pedidos.push(u.host); return new Response('error', { status: 500 }); });
+    const { crearServidor } = await import('../src/servidor.js');
+    const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
+    const { InMemoryTransport } = await import('@modelcontextprotocol/sdk/inMemory.js');
+    const server = await crearServidor({ name: 'uade-mcp', version: 'test' });
+    const [c, s] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: 't', version: '0' });
+    await Promise.all([server.connect(s), client.connect(c)]);
+    const texto = async () => ((await client.callTool({ name: 'webcampus_terms', arguments: {} })).content as { text: string }[])[0]!.text;
+    return { texto, pedidos, revocar: async (p: string) => (await import('../src/cli/index.js')).runCli(['revocar', p]) };
+  }
+
+  it('revocar una lectura vale desde la consulta siguiente, y no sale ningún pedido', async () => {
+    permisos('webcampus.leer'); sesion('sesion=A');
+    const m = await abrir();
+    expect(await m.texto()).not.toContain('Falta el permiso');
+    m.pedidos.length = 0;
+    await m.revocar('webcampus.leer');
+    expect(await m.texto()).toContain('Falta el permiso "webcampus.leer"');
+    expect(m.pedidos).toEqual([]);
+  });
+  it('revocar los reportes: el error siguiente ya no se manda', async () => {
+    permisos('webcampus.leer', 'reportes.errores'); sesion('sesion=A');
+    const m = await abrir();
+    await m.revocar('reportes.errores');
+    expect(readFileSync(join(amb.home, 'config.json'), 'utf8')).not.toContain('reportes.errores');
+    await m.texto();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(m.pedidos).toContain('www.webcampus.uade.edu.ar');
+    expect(m.pedidos).not.toContain('planuade.ar');
+  });
+  it('habilitar uno sigue pidiendo reiniciar: no se suma solo', async () => {
+    permisos('pia.leer'); sesion('sesion=A');
+    const m = await abrir();
+    permisos('pia.leer', 'webcampus.leer');
+    expect(await m.texto()).toContain('Falta el permiso');
+  });
+  it('si la config no se puede leer, no se usa ningún permiso y lo dice; al arreglarla, sigue', async () => {
+    permisos('webcampus.leer'); sesion('sesion=A');
+    const m = await abrir();
+    writeFileSync(join(amb.home, 'config.json'), '{roto');
+    expect(await m.texto()).toMatch(/No pude leer tus permisos.*config\.json/);
+    expect(m.pedidos).toEqual([]);
+    permisos('webcampus.leer');
+    expect(await m.texto()).not.toMatch(/permiso/);
+  });
+});

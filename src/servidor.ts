@@ -1,7 +1,7 @@
 // El servidor MCP con sus tools registradas, sin transporte: src/index.ts lo conecta por stdio y
 // los tests e2e (test/etapas/) por memoria, con las mismas tools e instrucciones.
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { loadGranted } from './auth/permissions.js';
+import { loadGranted, quitarRevocados } from './auth/permissions.js';
 import { registerLoginTools } from './tools/login.js';
 import { toolActual } from './report/contexto.js';
 import { registerCacheTools } from './tools/cache.js';
@@ -44,12 +44,17 @@ export async function crearServidor(info: { name: string; version: string }): Pr
       ].join('\n'),
     },
   );
-  // Cada handler corre sabiendo qué tool es (para el reporte de errores opcional).
+  const alArrancar = await loadGranted();
+  const granted = new Set(alArrancar);
+  // Cada handler corre sabiendo qué tool es (para el reporte de errores opcional) y con los permisos al
+  // día: `granted` es el mismo conjunto que recibieron todas las tools.
   const registrar = server.registerTool.bind(server) as (...a: unknown[]) => unknown;
   (server as unknown as { registerTool: unknown }).registerTool = (name: string, cfg: unknown, cb: (...a: unknown[]) => unknown) =>
-    registrar(name, cfg, (...a: unknown[]) => toolActual.run(name, () => cb(...a)));
+    registrar(name, cfg, (...a: unknown[]) => toolActual.run(name, async () => {
+      await quitarRevocados(granted, alArrancar);
+      return cb(...a);
+    }));
 
-  const granted = await loadGranted();
   // WebCampus vence cada ~3 h: cuando una tool se encuentra la sesión vencida, se renueva sola
   registerLoginTools(server);
 

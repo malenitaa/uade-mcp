@@ -142,9 +142,12 @@ export class SessionClient {
     // Un path como "//otro-host/x" resolvería fuera del sitio y le mandaría estas cookies a otro host.
     const target = new URL(path, this.site.origin);
     if (target.origin !== this.site.origin) throw new PolicyError(`dirección fuera de ${this.site.nombre}`);
-    const res = await safeFetch(target, { ...init, cookie: this.cookie ?? '' });
+    const enviada = this.cookie;
+    const res = await safeFetch(target, { ...init, cookie: enviada ?? '' });
 
-    if (res.setCookies.length) {
+    // Si mientras tanto hubo un logout, entró otra persona o se renovó la sesión, estas cookies son de la
+    // anterior: no se guardan. (PIA las tiene solo en memoria y arranca sin ninguna: no aplica.)
+    if (res.setCookies.length && (this.site.sesionPorUrl || this.store.load() === enviada)) {
       const next = mergeCookies(this.cookie ?? '', res.setCookies);
       if (next !== this.cookie) {
         this.cookie = next;
