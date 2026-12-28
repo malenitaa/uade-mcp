@@ -112,8 +112,6 @@ function evaluar(clases: ClaseOfertada[]): Omit<Combinacion, 'clases'> {
   return { diasDeCursada, sedes, horasHueco, puntaje };
 }
 
-const nombre = (c: ClaseOfertada): string => `${c.materia} (${c.codigo})`;
-
 // ¿Hay al menos una semana con una clase de cada grupo? Corta en la primera; null si llegó al tope sin saberlo.
 function hayAlguna(grupos: ClaseOfertada[][]): boolean | null {
   let exploradas = 0;
@@ -136,6 +134,8 @@ function porQueNoHaySemana(grupos: ClaseOfertada[][], sinFiltrar: ClaseOfertada[
     (sobran.length ? ` Entran las demás si sacás una de estas: ${sobran.join(', ')}.` : sinCadaUna.every((x) => x.entran === false) ? ' No alcanza con sacar una sola.' : '') +
     (hayAlguna(sinFiltrar) ? ' Sin los filtros que pediste entran todas.' : '');
 }
+
+const nombre = (c: ClaseOfertada): string => `${c.materia} (${c.codigo})`;
 
 export function planificar(oferta: Map<string, ClaseOfertada[]>, filtros: Filtros = {}, maximo = 5): Resultado {
   if (oferta.size > MAX_MATERIAS) throw new Error(`Como máximo ${MAX_MATERIAS} materias (es el tope de PIA).`);
