@@ -16,6 +16,7 @@ import { llevarAFinalExamen } from '../sources/pia/navegador-examen.js';
 import { buscarPacks } from '../sources/pia/packs.js';
 import { simularEquivalencias } from '../sources/pia/equivalencias.js';
 import { ErrorDeUso } from '../error-de-uso.js';
+import { sinLetra } from '../codigos.js';
 import { elegibilidad } from '../sources/planificador/elegibilidad.js';
 import { resumenClase, resumenPrevio } from '../sources/pia/alta.js';
 import { Pia } from '../sources/pia/index.js';
@@ -72,13 +73,14 @@ export function registerPiaTools(
     puedeRendir: async (materia: string) => {
       const [h, c] = await Promise.all([cache.get('historial:', TTL.dia, () => wc.historial()), cache.get('correlativas:', TTL.semana, () => wc.correlativas())]);
       const e = elegibilidad(leido(avisos, 'el historial sale', h).materias, leido(avisos, 'las correlativas salen', c));
-      if (e.rendir.some((m) => m.codigo === materia)) return { ok: true };
+      const esta = (m: { codigo: string }) => sinLetra(m.codigo) === sinLetra(materia);
+      if (e.rendir.some(esta)) return { ok: true };
       // Regularidad vencida: UADE puede dar prórrogas, así que no se rechaza, pero tampoco se da por bueno.
-      const v = e.rendirVencidas.find((m) => m.codigo === materia);
+      const v = e.rendirVencidas.find(esta);
       if (v) return { ok: true, aviso: `OJO: ${v.calculado ? 'la regularidad de esta materia habría vencido (WebCampus no publica la fecha: está calculada a 2 años de la regularización)' : 'según WebCampus la regularidad de esta materia venció'}: ${toArgentineDates(v.venceRegularidad)}. No se pudo confirmar que puedas rendirla: consultalo antes de inscribirte (la inscripción a examen se factura y no se puede dar de baja).` };
-      const b = e.rendirBloqueadas.find((m) => m.codigo === materia);
+      const b = e.rendirBloqueadas.find(esta);
       if (b) return { ok: false, motivo: `faltan aprobar ${b.faltan!.join(', ')}` };
-      const s = h.value.materias.find((m) => m.codigo === materia)?.situacion;
+      const s = h.value.materias.find(esta)?.situacion;
       return { ok: false, motivo: s ? `la materia figura como ${s.replace('_', ' ')}, no como final pendiente` : 'no está en tu plan' };
     },
   });
