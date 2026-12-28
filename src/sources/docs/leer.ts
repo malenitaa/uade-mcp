@@ -2,16 +2,16 @@
 // PowerPoint .pptx), para que el agente lo lea sin que la persona lo suba ni use la terminal.
 // Todo en memoria. Los Casos de UADE suelen venir en .doc/.xls viejos, por eso se soportan.
 import { Unzip, UnzipInflate } from 'fflate';
-import { readSheet } from 'read-excel-file/node';
 import WordExtractor from 'word-extractor';
-import { read as leerXls, utils as xlsUtils } from 'xlsx';
+import { read as leerXls, utils as xlsUtils, type WorkSheet } from 'xlsx';
 import { leerPdf } from '../calendario/index.js';
-import { assertXlsxRazonable, MAX_DESCOMPRIMIDO } from '../webcampus/previos.js';
+import { hojasDeXlsx, MAX_DESCOMPRIMIDO } from '../webcampus/previos.js';
 import { ErrorDeUso } from '../../error-de-uso.js';
 import { textoOImagenes, type PdfLegible } from './legible.js';
 import { aBase64 } from './pdf-imagenes.js';
 
 const MAX_TEXTO = 12000;
+const MAX_COLUMNAS = 16384; // las de Excel
 
 export function tipoLegible(nombre: string): boolean {
   return /\.(pdf|xlsx|xls|docx|doc|pptx|txt|csv|md)$/i.test(nombre);
@@ -48,41 +48,122 @@ function partesDeZip(bytes: Uint8Array, filtro: RegExp): string[] {
   return partes.map((p) => new TextDecoder().decode(p.data));
 }
 
-function textoDeXml(xml: string, tag: 'w:t' | 'a:t'): string {
-  const re = new RegExp(`<${tag}[^>]*>([^<]*)</${tag}>`, 'g');
-  const out: string[] = [];
-  for (const m of xml.matchAll(re)) out.push(m[1]!);
-  // Párrafos: un salto por cada <w:p>/<a:p> cerrado.
-  return out.join(' ').replace(/\s+/g, ' ').trim();
+const ENTIDADES: Record<string, string> = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
+
+// De una sola pasada: "&amp;lt;" es el texto "&lt;", no un "<".
+function sinEntidades(s: string): string {
+  return s.replace(/&(?:(lt|gt|amp|quot|apos)|#(\d{1,7})|#x([0-9a-fA-F]{1,6}));/g, (todo, nombre, dec, hex) => {
+    if (nombre) return ENTIDADES[nombre]!;
+    const codigo = dec ? Number(dec) : parseInt(hex, 16);
+    return codigo <= 0x10ffff ? String.fromCodePoint(codigo) : todo;
+  });
+}
+
+// Texto de un XML de Word ("w") o PowerPoint ("a"), recorrido una sola vez de punta a punta. Los
+// tramos de un párrafo van pegados: Office parte una palabra en varios al corregirla o cambiarle el
+// formato. Separan los párrafos, los saltos manuales y las filas (renglón), y las tabulaciones y las
+// celdas (tabulación).
+function textoDeXml(xml: string, ns: 'w' | 'a'): string {
+  let out = '';
+  let sep = ''; // lo que va antes del próximo texto; así no quedan separadores repetidos ni al final
+  let celda = -1; // largo de `out` al abrir la celda: si no cambió, la celda sigue vacía
+  let enTabs = false; // <w:tabs> define tabulaciones del formato con la misma etiqueta que las del texto
+  const renglon = () => { if (out.length !== celda) sep = '\n'; };
+  const agregar = (t: string) => {
+    const s = t.replace(/[^\S\t]+/g, ' ');
+    if (s.startsWith(' ')) sep ||= ' ';
+    const cuerpo = s.replace(/^ | $/g, '');
+    if (!cuerpo) return;
+    out += (out && sep) + cuerpo;
+    sep = s.endsWith(' ') ? ' ' : '';
+  };
+
+  let i = 0;
+  while ((i = xml.indexOf('<', i)) >= 0) {
+    const fin = xml.indexOf('>', i);
+    if (fin < 0) break;
+    const [, cierra, prefijo, nombre] = /^(\/?)(\w+):(\w+)/.exec(xml.slice(i + 1, fin)) ?? [];
+    const vacia = xml[fin - 1] === '/';
+    i = fin + 1;
+    if (prefijo !== ns) continue;
+    if (nombre === 't' && !cierra && !vacia) {
+      const hasta = xml.indexOf('<', i);
+      if (hasta < 0) break;
+      agregar(sinEntidades(xml.slice(i, hasta)));
+      i = hasta;
+    } else if (nombre === 'p') {
+      // Al abrir solo separa si quedó texto en el renglón: un cuadro de texto adentro de un párrafo.
+      if (cierra || vacia || sep === '' || sep === ' ') renglon();
+    } else if (nombre === 'tabs') enTabs = !cierra && !vacia;
+    else if (nombre === 'tc') {
+      if (cierra) { sep = out.length === celda ? sep + '\t' : '\t'; celda = -1; }
+      else celda = out.length;
+    } else if (cierra) { if (nombre === 'tr') sep = '\n'; }
+    else if (nombre === 'br' || nombre === 'cr') renglon();
+    else if (nombre === 'tab' && ns === 'w' && !enTabs) sep = sep === ' ' ? '\t' : sep + '\t';
+    else if (nombre === 'noBreakHyphen') agregar('-');
+  }
+  return out.trim();
+}
+
+// Un renglón por fila y una tabulación entre celdas, con el nombre de cada hoja. Se corta al llegar al
+// tope de texto: lo que sigue no se iba a mostrar.
+function textoDeHojas(hojas: Iterable<{ nombre: string; filas: Iterable<Iterable<unknown>> }>): { texto: string; recortado: boolean } {
+  let texto = '';
+  let conDatos = false;
+  for (const { nombre, filas } of hojas) {
+    texto += `${texto && '\n'}[Hoja ${nombre}]`;
+    for (const fila of filas) {
+      let sep = '\n';
+      for (const celda of fila) {
+        const t = celda == null ? '' : String(celda).slice(0, MAX_TEXTO);
+        if (t.trim()) conDatos = true;
+        texto += sep + t;
+        sep = '\t';
+        if (texto.length > MAX_TEXTO) return { texto: texto.slice(0, MAX_TEXTO), recortado: true };
+      }
+    }
+  }
+  return { texto: conDatos ? texto : '', recortado: false };
+}
+
+// Las filas de una hoja de .xls, de a una: sheet_to_csv arma solo el rango que dice la hoja.
+function* filasDeXls(hoja: WorkSheet): Generator<string[]> {
+  if (!hoja['!ref']) return;
+  const { s, e } = xlsUtils.decode_range(hoja['!ref']);
+  const ultima = Math.min(e.c, MAX_COLUMNAS - 1);
+  for (let r = s.r; r <= e.r; r++) {
+    hoja['!ref'] = xlsUtils.encode_range({ s: { r, c: s.c }, e: { r, c: ultima } });
+    yield [xlsUtils.sheet_to_csv(hoja, { FS: '\t' })];
+  }
 }
 
 export async function leerDocumento(nombre: string, bytes: Uint8Array): Promise<{ texto: string; recortado: boolean }> {
   const ext = (nombre.split('.').pop() ?? '').toLowerCase();
   let texto = '';
+  let recortado = false;
   if (ext === 'pdf') texto = (await leerPdf(bytes)).texto;
   else if (ext === 'txt' || ext === 'csv' || ext === 'md') texto = new TextDecoder().decode(bytes);
-  else if (ext === 'docx') texto = partesDeZip(bytes, /^word\/document\.xml$/).map((x) => textoDeXml(x, 'w:t')).join('\n');
+  else if (ext === 'docx') texto = partesDeZip(bytes, /^word\/document\.xml$/).map((x) => textoDeXml(x, 'w')).join('\n');
   else if (ext === 'pptx') {
     const slides = partesDeZip(bytes, /^ppt\/slides\/slide\d+\.xml$/);
-    const textos = slides.map((x) => textoDeXml(x, 'a:t'));
+    const textos = slides.map((x) => textoDeXml(x, 'a'));
     // Diapositivas que son solo fotos: sin este aviso volvería "[Diapositiva 1] [Diapositiva 2]" y nada más.
     if (slides.length && !textos.some(Boolean)) throw new Error('las diapositivas no tienen texto (son solo imágenes)');
     texto = textos.map((t, i) => `[Diapositiva ${i + 1}] ${t}`).join('\n');
-  } else if (ext === 'xlsx') {
-    assertXlsxRazonable(bytes, 'El Excel');
-    const rows = await readSheet(Buffer.from(bytes));
-    texto = rows.map((r) => r.map((c) => (c == null ? '' : String(c))).join('\t')).join('\n');
+  } else if (ext === 'xlsx' || (ext === 'xls' && bytes[0] === 0x50 && bytes[1] === 0x4b)) { // "PK": es un .xlsx, diga lo que diga el nombre
+    ({ texto, recortado } = textoDeHojas(await hojasDeXlsx(bytes, 'El Excel')));
   } else if (ext === 'doc') {
     const doc = await new WordExtractor().extract(Buffer.from(bytes));
     texto = doc.getBody();
   } else if (ext === 'xls') {
     const libro = leerXls(bytes, { type: 'array' });
-    texto = libro.SheetNames.map((n) => `[Hoja ${n}]\n${xlsUtils.sheet_to_csv(libro.Sheets[n]!, { FS: '\t' })}`).join('\n');
+    ({ texto, recortado } = textoDeHojas(libro.SheetNames.map((nombre) => ({ nombre, filas: filasDeXls(libro.Sheets[nombre]!) }))));
   } else {
     throw new Error(`No puedo leer el texto de un ".${ext}". Pedí guardarlo en Descargas.`);
   }
   texto = texto.replace(/\u0000/g, '').trim();
-  return texto.length > MAX_TEXTO ? { texto: texto.slice(0, MAX_TEXTO), recortado: true } : { texto, recortado: false };
+  return texto.length > MAX_TEXTO ? { texto: texto.slice(0, MAX_TEXTO), recortado: true } : { texto, recortado };
 }
 
 // Una imagen suelta (un link o un aviso que es solo una foto) va al modelo tal cual, con el mismo
