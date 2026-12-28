@@ -2,7 +2,7 @@
 // Solo lectura, y solo en sitios habilitados: el PDF de aranceles y la biblioteca "Materiales de clase"
 // de cada materia (los apuntes que comparte el docente en Teams). La sesión de SharePoint (rtFa) abre
 // todo Microsoft 365, por eso se acota a esos sitios a conciencia.
-import { keychainStore, SessionClient, type SessionStore } from '../../net/session.js';
+import { keychainStore, loginCommand, SessionClient, type SessionStore } from '../../net/session.js';
 import { ErrorDeUso } from '../../error-de-uso.js';
 
 export const SHAREPOINT = 'https://uadeeduar.sharepoint.com';
@@ -104,7 +104,8 @@ export class SharePointClient extends SessionClient {
     u.searchParams.set('download', '1');
     const page = await this.get(u.pathname + u.search);
     if (!(page.bytes[0] === 0x25 && page.bytes[1] === 0x50)) {
-      throw new Error('SharePoint no devolvió un PDF (puede que la sesión de SharePoint haya vencido: corré login).');
+      // ErrorDeUso: el comando puede llevar una ruta de esta compu y no tiene que ir en el reporte de errores.
+      throw new ErrorDeUso(`SharePoint no devolvió un PDF (puede que la sesión de SharePoint haya vencido: corré ${loginCommand()}).`);
     }
     return page.bytes;
   }

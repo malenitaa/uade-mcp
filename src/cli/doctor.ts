@@ -9,7 +9,8 @@ import { recordatorios, recordatoriosIcs } from '../sources/webcampus/recordator
 import { PageChangedError } from '../sources/webcampus/parse.js';
 import { MIN_CARRERAS_ARANCEL, parseAranceles } from '../sources/webcampus/aranceles.js';
 import { SECCIONES, Secciones, TEXTO_DOCUMENTO_PESADO, type Seccion } from '../sources/webcampus/secciones.js';
-import { SessionExpiredError } from '../net/session.js';
+import { comando } from '../comando.js';
+import { loginCommand, SessionExpiredError } from '../net/session.js';
 import { Teams, teamsProfileExists } from '../sources/teams/index.js';
 import { SharePointClient } from '../sources/sharepoint/index.js';
 import { describirNavegador, elegirNavegador } from '../net/browser.js';
@@ -275,10 +276,10 @@ export async function doctor(opciones: { json?: boolean } = {}): Promise<void> {
     for (const lib of ['Materiales de clase', 'Class Materials']) {
       try { const e = await sp.listar(`${site}/${lib}`); return [e.length ? 'ok' : 'aviso', `${e.length} items en "${lib}"`]; } catch { /* probar otro */ }
     }
-    return ['aviso', 'no encontré la carpeta de materiales (quizá la sesión de SharePoint venció: corré login)'];
+    return ['aviso', `no encontré la carpeta de materiales (quizá la sesión de SharePoint venció: corré ${loginCommand()})`];
   });
   await push('Teams (novedades del canal)', ['teams_channel_news'], async () => {
-    if (!teamsProfileExists()) return ['aviso', 'sin configurar: corré login-teams para leer canales de Teams'];
+    if (!teamsProfileExists()) return ['aviso', `sin configurar: corré ${comando('login-teams')} para leer canales de Teams`];
     const { aulas } = await wc.cursada();
     const conTeams = aulas.find((a) => a.links.teams);
     if (!conTeams) return ['aviso', 'ninguna materia tiene equipo de Teams'];
@@ -329,7 +330,7 @@ export async function doctor(opciones: { json?: boolean } = {}): Promise<void> {
   } else {
     log(`\nResultado: ${n('ok')} OK, ${n('aviso')} avisos, ${n('error')} errores. Tools probadas: ${probadas.length} (sin prueba a propósito: ${Object.keys(TOOLS_SIN_PRUEBA).length}).`);
     if (rotas.length) log(`Tools afectadas: ${rotas.join(', ')}.`);
-    if (r.some((x) => /sesión vencida/.test(x.detalle))) log('Hay sesiones vencidas: corré login y volvé a probar.');
+    if (r.some((x) => /sesión vencida/.test(x.detalle))) log(`Hay sesiones vencidas: corré ${loginCommand()} y volvé a probar.`);
   }
   if (n('error')) process.exitCode = 1;
 }
