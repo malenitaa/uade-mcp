@@ -1,13 +1,14 @@
 import { strFromU8, zipSync } from 'fflate';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import writeXlsxFile from 'write-excel-file/node';
 import { mkdtempSync, readdirSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { cache } from '../src/cache/cache.js';
 import { guardarEnSalida, nombreSeguro, segmentoSeguro } from '../src/net/open-browser.js';
 import { leerDocumento, tipoLegible } from '../src/sources/docs/leer.js';
-import { rutaSana, SITIOS_PERMITIDOS } from '../src/sources/sharepoint/index.js';
-import { carpetaDentroDe, MAX_ARCHIVOS_CARPETA, recorrerCarpeta } from '../src/tools/materiales.js';
+import { rutaSana, SharePointClient, SITIOS_PERMITIDOS } from '../src/sources/sharepoint/index.js';
+import { carpetaDentroDe, MAX_ARCHIVOS_CARPETA, recorrerCarpeta, registerMaterialesTools } from '../src/tools/materiales.js';
 import type { EntradaSP } from '../src/sources/sharepoint/index.js';
 
 const permite = (p: string) => rutaSana(p) && SITIOS_PERMITIDOS.some((r) => r.test(p));
@@ -157,5 +158,73 @@ describe('leer documentos', () => {
     await expect(leerDocumento('apunte.docx', docx)).rejects.toThrow('sospechosamente grande');
     const xlsx = zipSync({ 'xl/worksheets/sheet1.xml': grande });
     await expect(leerDocumento('planilla.xlsx', xlsx)).rejects.toThrow('sospechosamente grande');
+  });
+});
+
+// La carpeta puede llamarse "Materiales de clase" o "Class Materials": se prueban los dos nombres, y
+// una falla al probar no puede contarse como "esa carpeta no existe" (#161).
+describe('encontrar la carpeta de materiales', () => {
+  type R = { content: { text: string }[]; isError?: boolean };
+  // Las tools de verdad con el cliente de SharePoint de verdad; `responder` es lo que contesta
+  // SharePoint cuando se pide cada carpeta.
+  const tools = (responder: (carpeta: string) => Response) => {
+    vi.stubGlobal('fetch', async (u: URL) => {
+      const p = decodeURIComponent(u.pathname);
+      if (p.endsWith('/Folders')) { const r = responder(p); return r.ok ? Response.json({ value: [] }) : r; }
+      return responder(p);
+    });
+    const t: Record<string, (a: Record<string, unknown>) => Promise<R>> = {};
+    const server = { registerTool: (n: string, _c: unknown, h: never) => { t[n] = h; } };
+    const wc = { cursada: async () => ({ aulas: [{ idAula: '1', materia: 'MATERIA FICTICIA', links: { apuntesTeams: 'https://uadeeduar.sharepoint.com/sites/Section_1/x' } }] }) };
+    const sp = new SharePointClient({ load: () => 'sesion=simulada', save: () => {} });
+    registerMaterialesTools(server as never, new Set(['webcampus.leer']) as never, wc as never, sp);
+    return t;
+  };
+  const listar = async (responder: (carpeta: string) => Response) => {
+    const r = await tools(responder).webcampus_course_materials!({ idAula: '1' });
+    return { texto: r.content[0]!.text, isError: r.isError === true };
+  };
+  const estado = (status: number) => new Response('', { status });
+  const conApunte = () => Response.json({ value: [{ Name: 'apunte.pdf', ServerRelativeUrl: '/sites/Section_1/Class Materials/apunte.pdf', Length: '2048' }] });
+  const NO_EXISTE = 'No encontré la carpeta de materiales';
+
+  beforeEach(() => void cache.clear());
+  afterEach(() => void vi.unstubAllGlobals());
+
+  it.each([
+    ['webcampus_course_materials', { idAula: '1' }],
+    ['webcampus_save_material', { idAula: '1', file: 'apunte' }],
+    ['webcampus_save_folder', { idAula: '1', recursive: false }],
+  ])('con la sesión vencida, %s manda a uade_login', async (tool, args) => {
+    const r = await tools(() => estado(401))[tool]!(args);
+    expect(r.isError).toBe(true);
+    expect(r.content[0]!.text).toContain('uade_login');
+    expect(r.content[0]!.text).not.toContain(NO_EXISTE);
+  });
+
+  it('si SharePoint contesta 500, dice eso y no que la carpeta no existe', async () => {
+    expect(await listar(() => estado(500))).toEqual({ texto: 'SharePoint de UADE respondió 500', isError: true });
+  });
+
+  it('una falla en el primer nombre no se tapa con que el segundo no existe', async () => {
+    expect((await listar((c) => estado(c.includes('Materiales de clase') ? 500 : 404))).texto).toBe('SharePoint de UADE respondió 500');
+  });
+
+  it('sin red, dice eso y no que la carpeta no existe', async () => {
+    expect(await listar(() => { throw new TypeError('fetch failed'); })).toEqual({ texto: 'fetch failed', isError: true });
+  });
+
+  // 404 es lo esperable para una carpeta que no existe, pero no está comprobado contra SharePoint: con
+  // otro código también se llega al segundo nombre.
+  it.each([404, 400, 500])('si "Materiales de clase" contesta %i y "Class Materials" existe, lee la segunda', async (status) => {
+    const r = await listar((c) => (c.includes('Class Materials') ? conApunte() : estado(status)));
+    expect(r.isError).toBe(false);
+    expect(r.texto).toContain('apunte.pdf');
+  });
+
+  it('si no existe ninguna de las dos, dice que no la encontró', async () => {
+    const r = await listar(() => estado(404));
+    expect(r.isError).toBe(true);
+    expect(r.texto).toContain(NO_EXISTE);
   });
 });
