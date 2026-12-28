@@ -39,6 +39,10 @@ function resumirHistorial(materias: MateriaHistorial[]) {
   };
 }
 
+// Con algo sin leer se guarda poco tiempo, para reintentar pronto. La usa también pia.ts.
+export const leerPrevios = (wc: WebCampus, consulta?: string) =>
+  cache.get(`previos:v2:${consulta ?? ''}`, TTL.medio, () => wc.examenesPrevios(consulta), (r) => (r.incompleto ? TTL.fallo : TTL.medio));
+
 export function registerWebCampusTools(server: McpServer, granted: ReadonlySet<Permission>, wc = new WebCampus()): void {
   const read = (fn: () => Promise<unknown>) => run(granted, 'webcampus.leer', fn);
 
@@ -126,8 +130,8 @@ export function registerWebCampusTools(server: McpServer, granted: ReadonlySet<P
     },
     ({ query }) =>
       read(async () => {
-        const { value: r, actualizado } = await cache.get(`previos:${query ?? ''}`, TTL.medio, () => wc.examenesPrevios(query));
-        return { actualizado, aviso: UNTRUSTED_NOTE, filtro: r.filtro, examenes: r.examenes.map((e) => ({ ...e, aula: e.aula === 'A/C' ? 'a confirmar' : e.aula })) };
+        const { value: r, actualizado } = await leerPrevios(wc, query);
+        return { actualizado, aviso: UNTRUSTED_NOTE, avisosDeCronogramas: r.avisos, cronogramas: r.cronogramas, filtro: r.filtro, examenes: r.examenes.map((e) => ({ ...e, aula: e.aula === 'A/C' ? 'a confirmar' : e.aula })) };
       }),
   );
 
