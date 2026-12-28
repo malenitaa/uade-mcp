@@ -28,7 +28,8 @@ const ddmmaaaa = (iso: string | null): string => {
 const PASOS_FINALES = 'La inscripción la hacés vos en PIA: cuando llegues a la pantalla con el resumen y el arancel, revisalo y recién ahí apretá Finalizar.';
 
 export async function resumenClase(fuentes: FuentesClase, materia: string, clase: string): Promise<string> {
-  const abiertas = (await fuentes.ventanas()).filter((v) => v.tipo === 'inscripcion' && v.abierta);
+  const ventanas = await fuentes.ventanas();
+  const abiertas = ventanas.filter((v) => v.tipo === 'inscripcion' && v.abierta);
   if (!abiertas.length) throw new Error('No hay ninguna ventana de inscripción a materias abierta ahora.');
   const clases = await fuentes.oferta(materia);
   const elegida = clases.find((c) => c.clase === clase);
@@ -36,13 +37,18 @@ export async function resumenClase(fuentes: FuentesClase, materia: string, clase
     const lista = clases.map((c) => `${c.clase} (${c.sede}, ${c.turno}, ${c.dias.join('/')} ${c.horario ?? ''})`).join('; ');
     throw new ErrorDeUso(`No encontré la clase ${clase} de ${materia}. Clases programadas: ${lista || 'ninguna'}.`);
   }
+  // Puede haber varias (materias, intensivos) o ser la de otra cursada: van todas, sin elegir una.
+  const bajas = ventanas.filter((v) => v.tipo === 'bajas_o_cambios').map((v) => `${v.nombre} (del ${ddmmaaaa(v.desde)} al ${ddmmaaaa(v.hasta)})`);
   return [
     'INSCRIPCIÓN A MATERIA: todavía no se hizo nada.',
     `Materia: ${elegida.materia} (${elegida.codigo})`,
     `Clase: ${elegida.clase} · ${elegida.sede} · turno ${elegida.turno} · ${elegida.dias.join('/')} ${elegida.horario ?? ''}`,
     `Cursada: del ${ddmmaaaa(elegida.desde)} al ${ddmmaaaa(elegida.hasta)} · ${elegida.regimenAprobacion ?? ''}`,
     `Ventanas abiertas: ${abiertas.map((v) => `${v.nombre} (cierra el ${ddmmaaaa(v.hasta)})`).join('; ')}`,
-    'Consecuencias: genera cuotas en tu cuenta corriente y ocupa un cupo. Las materias tienen ventana de bajas (mirá su cierre con uade_enrollment_windows); los cursos intensivos pueden retener cuotas: PIA te muestra esas condiciones antes de agregar al carrito.',
+    bajas.length
+      ? `Ventanas de bajas o cambios publicadas: ${bajas.join('; ')}. Fijate por el nombre cuál corresponde a esta cursada.`
+      : 'No hay ninguna ventana de bajas publicada ahora: todavía no se sabe hasta cuándo te podés dar de baja. Volvé a mirar con uade_enrollment_windows.',
+    'Consecuencias: genera cuotas en tu cuenta corriente y ocupa un cupo. Los cursos intensivos pueden retener cuotas: PIA te muestra esas condiciones antes de agregar al carrito.',
     PASOS_FINALES,
   ].join('\n');
 }
