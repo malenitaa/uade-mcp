@@ -1,14 +1,13 @@
 // Cliente con sesión (cookies en el llavero) para un sitio de UADE. Todo pasa por safeFetch
 // (allowlist + lista negra). Si la sesión venció no reintenta: pide `uade-mcp login`.
 import { loadSession, saveSession } from '../auth/store.js';
+import { comando } from '../comando.js';
 import { mergeCookies, safeFetch } from './http.js';
 import { DENY_RULES, PolicyError } from './policy.js';
 
-// El comando de login tal como lo tiene que escribir la persona en SU compu: si el MCP corre
-// desde una carpeta (node …/dist/index.js), con esa ruta; si está instalado, `uade-mcp login`.
-export function loginCommand(entry: string | undefined = process.argv[1]): string {
-  if (entry && /[\\/]dist[\\/]index\.js$/.test(entry)) return `node "${entry}" login`;
-  return 'uade-mcp login';
+// El comando de login tal como lo tiene que escribir la persona en SU compu.
+export function loginCommand(entry?: string): string {
+  return comando('login', entry);
 }
 
 export class SessionExpiredError extends Error {
@@ -18,6 +17,14 @@ export class SessionExpiredError extends Error {
         `o, en una terminal: ${loginCommand()}).`,
     );
     this.name = 'SessionExpiredError';
+  }
+}
+
+// El sitio contestó con un código de error. El número va aparte para que quien llama distinga "no
+// existe" de una falla sin leer el mensaje.
+export class EstadoHttpError extends Error {
+  constructor(sitio: string, readonly status: number) {
+    super(`${sitio} respondió ${status}`);
   }
 }
 
@@ -152,7 +159,7 @@ export class SessionClient {
       if (this.site.sesionPorUrl) throw new Error(`${this.site.nombre} rechazó el acceso (${res.status}). El link de la ventana de inscripción no alcanzó para entrar.`);
       throw new SessionExpiredError(this.site.nombre);
     }
-    if (res.status >= 400) throw new Error(`${this.site.nombre} respondió ${res.status}`);
+    if (res.status >= 400) throw new EstadoHttpError(this.site.nombre, res.status);
     return { html: res.text(), url: res.url, bytes: res.body };
   }
 }

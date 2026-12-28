@@ -6,13 +6,14 @@ import { createInterface } from 'node:readline/promises';
 import { configDir, loadGranted, PERMISSIONS, type Permission } from '../auth/permissions.js';
 import { deleteSession, loadSession } from '../auth/store.js';
 import { cache } from '../cache/cache.js';
+import { comando } from '../comando.js';
 import { INSCRIPCIONES_ACCOUNT } from '../sources/inscripciones/index.js';
 import { SHAREPOINT_ACCOUNT } from '../sources/sharepoint/index.js';
 import { SESSION_ACCOUNT } from '../sources/webcampus/client.js';
 import { doctor } from './doctor.js';
 import { rmSync } from 'node:fs';
 import { borrarPerfil, iniciarSesion } from '../auth/login.js';
-import { setRenovador } from '../net/session.js';
+import { loginCommand, setRenovador } from '../net/session.js';
 import { login } from './login.js';
 import { loginTeams, teamsProfileDir } from '../sources/teams/index.js';
 import { describirNavegador, navegadorDescargado } from '../net/browser.js';
@@ -86,16 +87,16 @@ export async function runCli(args: string[]): Promise<void> {
       borrarPerfil();
       console.log('Copia local (caché), su clave, el perfil del navegador (sesión de Microsoft) y el perfil de Teams borrados.');
       // El Chromium propio no tiene datos tuyos y pesa: queda, salvo que lo borres.
-      if (navegadorDescargado()) console.log('El Chromium propio del MCP queda (no tiene datos tuyos). Para borrarlo: uade-mcp borrar-navegador.');
+      if (navegadorDescargado()) console.log(`El Chromium propio del MCP queda (no tiene datos tuyos). Para borrarlo: ${comando('borrar-navegador')}.`);
       return;
     }
 
     case 'estado': {
       const s = loadSession(SESSION_ACCOUNT);
-      console.log(s ? `Sesión de WebCampus guardada el ${s.savedAt}.` : 'Sin sesión de WebCampus. Corré: uade-mcp login');
+      console.log(s ? `Sesión de WebCampus guardada el ${s.savedAt}.` : `Sin sesión de WebCampus. Corré: ${loginCommand()}`);
       for (const [cuenta, nombre] of [[INSCRIPCIONES_ACCOUNT, 'Inscripciones'], [SHAREPOINT_ACCOUNT, 'SharePoint']] as const) {
         const x = loadSession(cuenta);
-        console.log(x ? `Sesión de ${nombre} guardada el ${x.savedAt}.` : `Sin sesión de ${nombre}. Corré: uade-mcp login`);
+        console.log(x ? `Sesión de ${nombre} guardada el ${x.savedAt}.` : `Sin sesión de ${nombre}. Corré: ${loginCommand()}`);
       }
       console.log(`Navegador para el login: ${describirNavegador()}.`);
       const granted = await loadGranted();
