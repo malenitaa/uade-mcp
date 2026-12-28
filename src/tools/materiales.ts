@@ -9,6 +9,7 @@ import { cache, TTL } from '../cache/cache.js';
 import { ErrorDeUso } from '../error-de-uso.js';
 import { extname } from 'node:path';
 import { EXTENSIONES_DOCUMENTO, guardarEnSalida } from '../net/open-browser.js';
+import { EstadoHttpError } from '../net/session.js';
 import { leerArchivo, tipoLegible } from '../sources/docs/leer.js';
 import { SIN_CONTENIDO } from '../sources/docs/legible.js';
 import { SharePointClient, type EntradaSP } from '../sources/sharepoint/index.js';
@@ -94,14 +95,20 @@ export function registerMaterialesTools(
     if (!aula) throw new ErrorDeUso(`No encontré el aula ${idAula} en tus cursos.`);
     const site = siteDeLink(aula.links.apuntesTeams) ?? siteDeLink(aula.links.apuntesMateria);
     if (!site) throw new ErrorDeUso(`La materia "${aula.materia}" no tiene apuntes de Teams enlazados en WebCampus.`);
+    // Solo un código de error de SharePoint habilita a probar el otro nombre; la sesión vencida o la falta
+    // de red cortan acá. No está comprobado que una carpeta que no existe conteste 404: con otro código se
+    // prueba igual el segundo nombre, pero si tampoco está se informa ese error y no que no existe.
+    let falla: EstadoHttpError | undefined;
     for (const lib of LIBRERIAS) {
       try {
         await sp.listar(`${site}/${lib}`);
         return { root: `${site}/${lib}`, materia: aula.materia };
-      } catch {
-        /* probar el otro nombre */
+      } catch (err) {
+        if (!(err instanceof EstadoHttpError)) throw err;
+        if (err.status !== 404) falla ??= err;
       }
     }
+    if (falla) throw falla;
     throw new ErrorDeUso(`No encontré la carpeta de materiales de "${aula.materia}" (ni "Materiales de clase" ni "Class Materials").`);
   }
 
