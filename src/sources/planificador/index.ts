@@ -113,7 +113,7 @@ function evaluar(clases: ClaseOfertada[]): Omit<Combinacion, 'clases'> {
 
 const nombre = (c: ClaseOfertada): string => `${c.materia} (${c.codigo})`;
 
-export function planificar(oferta: Map<string, ClaseOfertada[]>, filtros: Filtros = {}, maximo = 5): Resultado {
+export function planificar(oferta: Map<string, ClaseOfertada[]>, filtros: Filtros = {}, maximo = 5, tope = MAX_COMBINACIONES_EXPLORADAS): Resultado {
   if (oferta.size > MAX_MATERIAS) throw new Error(`Como máximo ${MAX_MATERIAS} materias (es el tope de PIA).`);
   const sinClases: string[] = [];
   const grupos: ClaseOfertada[][] = [];
@@ -141,7 +141,7 @@ export function planificar(oferta: Map<string, ClaseOfertada[]>, filtros: Filtro
       return;
     }
     for (const c of grupos[i]!) {
-      if (++exploradas > MAX_COMBINACIONES_EXPLORADAS) { truncado = true; return; }
+      if (++exploradas > tope) { truncado = true; return; }
       if (actual.some((x) => solapan(x, c))) continue;
       actual.push(c);
       rec(i + 1);

@@ -46,6 +46,9 @@ export async function imagenesDeAvisos(
   return { imagenes, notas };
 }
 
+// Lo dicen las dos tools que arman semanas cuando no se llegaron a probar todas las combinaciones.
+const AVISO_TOPE = 'Había demasiadas combinaciones; se muestran las mejores entre las primeras exploradas. Agregá filtros.';
+
 export function registerInscripcionesTools(
   server: McpServer,
   granted: ReadonlySet<Permission>,
@@ -221,7 +224,7 @@ export function registerInscripcionesTools(
           })),
           sinClases: r.sinClases,
           conflictos: r.conflictos,
-          aviso: r.truncado ? 'Había demasiadas combinaciones; se muestran las mejores entre las primeras exploradas. Agregá filtros.' : undefined,
+          aviso: r.truncado ? AVISO_TOPE : undefined,
         };
       }),
   );
@@ -355,6 +358,7 @@ export function registerPlanCuatrimestreTools(
 
         const todas = planificar(oferta, { turnos: shifts, dias: days, sedes: campuses }, Number.MAX_SAFE_INTEGER);
         const r = { ...todas, combinaciones: variadas(todas.combinaciones, 5) };
+        if (r.truncado) avisos.push(AVISO_TOPE);
         const periodo = periodoProgramacion([...oferta.values()].flat());
         const resultado: Record<string, unknown> = {
           actualizado: h.actualizado,
