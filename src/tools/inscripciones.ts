@@ -19,6 +19,7 @@ import { UNTRUSTED_NOTE } from '../untrusted.js';
 import { CON_IMAGENES, READ_ONLY, run, type Imagen } from './common.js';
 import { leerVentanas } from './ventanas.js';
 import { MATERIA, PLAN } from '../codigos.js';
+import { ErrorDeUso } from '../error-de-uso.js';
 
 // Imágenes de los avisos de la pestaña Importante: mismo sitio, con tope de cantidad y de bytes como
 // los banners del home. Una que no se puede bajar o pesa de más queda como nota, no se pierde en silencio.
@@ -203,11 +204,18 @@ export function registerInscripcionesTools(
     ({ subjects, shifts, days, campuses, maxResults }) =>
       read(async () => {
         const oferta = new Map<string, ClaseOfertada[]>();
+        const noSeDictan: string[] = [];
         let actualizado = '';
         for (const s of new Set(subjects)) {
-          const r = await cache.get(`oferta:${s}`, TTL.medio, async () => wc.oferta(await insc.linkProgramacion(), s));
-          oferta.set(s, r.value);
-          actualizado = actualizado && actualizado < r.actualizado ? actualizado : r.actualizado;
+          try {
+            const r = await cache.get(`oferta:${s}`, TTL.medio, async () => wc.oferta(await insc.linkProgramacion(), s));
+            oferta.set(s, r.value);
+            actualizado = actualizado && actualizado < r.actualizado ? actualizado : r.actualizado;
+          } catch (err) {
+            // Solo la que no figura en la programación: una sesión vencida o un corte no es "no se dicta".
+            if (!(err instanceof ErrorDeUso)) throw err;
+            noSeDictan.push(err.message);
+          }
         }
         const todas = planificar(oferta, { turnos: shifts, dias: days, sedes: campuses }, Number.MAX_SAFE_INTEGER);
         const r = { ...todas, combinaciones: variadas(todas.combinaciones, maxResults ?? 5) };
@@ -219,7 +227,13 @@ export function registerInscripcionesTools(
             horasHueco: c.horasHueco,
             clases: c.clases.map((x) => ({ materia: x.materia, codigo: x.codigo, clase: x.clase, sede: x.sede, turno: x.turno, dias: x.dias, horario: x.horario, desde: x.desde, hasta: x.hasta })),
           })),
-          sinClases: r.sinClases,
+          sinClases: [
+            ...noSeDictan,
+            ...r.sinClases.map((cod) => {
+              const donde = sedesPorMateria(new Map([[cod, oferta.get(cod)!]]))[cod]!.join(', ');
+              return donde ? `${cod}: se dicta, pero no con lo que pediste; hay clases en ${donde}.` : `${cod}: figura en la programación, pero sin clases publicadas.`;
+            }),
+          ],
           conflictos: r.conflictos,
           aviso: r.truncado ? 'Había demasiadas combinaciones; se muestran las mejores entre las primeras exploradas. Agregá filtros.' : undefined,
         };
