@@ -92,6 +92,27 @@ export function pasaFiltros(c: ClaseOfertada, f: Filtros): boolean {
   return true;
 }
 
+// Las clases de una materia en un turno, con el mismo criterio que usa el planificador. Si no queda
+// ninguna se dice con palabras (una lista vacía no llega a la respuesta) y en qué turnos sí hay.
+export function ofertaEnTurno(codigo: string, clases: ClaseOfertada[], turno?: string): { clases: ClaseOfertada[]; sinClases?: string; intensivos?: string } {
+  if (!clases.length) return { clases, sinClases: `${codigo} figura en la programación, pero no tiene clases publicadas en ningún turno.` };
+  if (!turno) return { clases };
+  const enTurno = clases.filter((c) => pasaFiltros(c, { turnos: [turno] }));
+  const nombreDelTurno = (c: ClaseOfertada): string => {
+    const hora = /ONLINE|VIRTUAL/.test(norm(c.turno)) && turnoPorHora(c);
+    return c.turno.toLowerCase() + (hora ? ` (${hora.toLowerCase()})` : '');
+  };
+  const intensivos = clases.filter(esIntensivo);
+  // Los intensivos van en su propia frase: nombrar acá su turno ("noche", en Costa) contradiría el "no hay".
+  const semanales = clases.filter((c) => !esIntensivo(c));
+  const turnos = semanales.length ? [...new Set(semanales.map(nombreDelTurno))] : ['intensivo'];
+  return {
+    clases: enTurno,
+    ...(!enTurno.length && { sinClases: `No hay clases de ${codigo} en el turno ${turno.toLowerCase()}. Sí hay en: ${turnos.join(', ')}.` }),
+    ...(intensivos.length && { intensivos: `También se dicta como intensivo de verano en ${[...new Set(intensivos.map((c) => c.sede))].join(', ')}: para ver esas clases, pedí la materia sin turno.` }),
+  };
+}
+
 function evaluar(clases: ClaseOfertada[]): Omit<Combinacion, 'clases'> {
   const porDia = new Map<string, [number, number][]>();
   for (const c of clases) {
