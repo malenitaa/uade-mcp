@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { comando } from '../comando.js';
 
 export const PERMISSIONS = {
   'webcampus.leer': 'Leer notas, asistencia, historial, cuenta corriente y novedades de WebCampus.',
@@ -52,7 +53,7 @@ export class PermissionError extends Error {
   constructor(public readonly permission: Permission) {
     super(
       `Falta el permiso "${permission}": ${PERMISSIONS[permission]} ` +
-        `Lo habilitás vos desde la terminal con: uade-mcp permitir ${permission}`,
+        `Lo habilitás vos desde la terminal con: ${comando(`permitir ${permission}`)}`,
     );
     this.name = 'PermissionError';
   }
