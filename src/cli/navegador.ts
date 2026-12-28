@@ -1,7 +1,7 @@
 // `uade-mcp instalar-navegador` y `uade-mcp borrar-navegador`: el Chromium propio del MCP, para quien
 // no tiene Chrome, Edge ni Brave. La descarga (~190 MB) se confirma escribiendo "si" en la terminal.
 import { createInterface } from 'node:readline/promises';
-import { describirNavegador, elegirNavegador } from '../net/browser.js';
+import { COMANDO_INSTALAR, describirNavegador, elegirNavegador } from '../net/browser.js';
 import { borrarNavegador, descripcionDescarga, instalarNavegador } from '../net/descargar-navegador.js';
 
 export async function instalarNavegadorConConfirmacion(): Promise<void> {
@@ -23,5 +23,5 @@ export async function instalarNavegadorConConfirmacion(): Promise<void> {
 export function borrarNavegadorCli(): void {
   const habia = borrarNavegador();
   console.log(habia ? 'Chromium propio del MCP borrado (~/.uade-mcp/browsers).' : 'No había un navegador descargado por el MCP (se borró la carpeta ~/.uade-mcp/browsers si existía).');
-  if (!elegirNavegador()) console.log('Ahora no hay ningún navegador para el MCP: para iniciar sesión hace falta Chrome, Edge o Brave, o volver a correr instalar-navegador.');
+  if (!elegirNavegador()) console.log(`Ahora no hay ningún navegador para el MCP: para iniciar sesión hace falta Chrome, Edge o Brave, o volver a correr ${COMANDO_INSTALAR}.`);
 }

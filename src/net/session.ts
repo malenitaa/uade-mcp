@@ -1,14 +1,13 @@
 // Cliente con sesión (cookies en el llavero) para un sitio de UADE. Todo pasa por safeFetch
 // (allowlist + lista negra). Si la sesión venció no reintenta: pide `uade-mcp login`.
 import { loadSession, saveSession } from '../auth/store.js';
+import { comando } from '../comando.js';
 import { mergeCookies, safeFetch } from './http.js';
 import { DENY_RULES, PolicyError } from './policy.js';
 
-// El comando de login tal como lo tiene que escribir la persona en SU compu: si el MCP corre
-// desde una carpeta (node …/dist/index.js), con esa ruta; si está instalado, `uade-mcp login`.
-export function loginCommand(entry: string | undefined = process.argv[1]): string {
-  if (entry && /[\\/]dist[\\/]index\.js$/.test(entry)) return `node "${entry}" login`;
-  return 'uade-mcp login';
+// El comando de login tal como lo tiene que escribir la persona en SU compu.
+export function loginCommand(entry?: string): string {
+  return comando('login', entry);
 }
 
 export class SessionExpiredError extends Error {
