@@ -11,13 +11,16 @@ import { leerArchivo } from '../sources/docs/leer.js';
 import { comoLlego } from '../sources/docs/legible.js';
 import { aBase64 } from '../sources/docs/pdf-imagenes.js';
 import { SharePointClient, SHAREPOINT } from '../sources/sharepoint/index.js';
+import { WEBCAMPUS } from '../sources/webcampus/client.js';
 import { WebCampus } from '../sources/webcampus/index.js';
-import type { Banner } from '../sources/webcampus/novedades.js';
-import { textoPagina } from '../sources/webcampus/secciones.js';
+import { idDe, type Banner } from '../sources/webcampus/novedades.js';
+import { SECCIONES, textoPagina } from '../sources/webcampus/secciones.js';
 import { untrusted, UNTRUSTED_NOTE } from '../untrusted.js';
 import { CON_IMAGENES, READ_ONLY, run, type Imagen } from './common.js';
 
 const MAX_TEXTO = 8000;
+// Cada adjunto es una descarga: de una novedad se leen hasta estos y los demás van con su link.
+const MAX_ADJUNTOS = 4;
 
 export interface Lectura {
   url: string; // destino final
@@ -37,6 +40,25 @@ export async function leerBytesOImagenes(nombre: string, bytes: Uint8Array): Pro
   return { texto: untrusted(nombre, r.texto.length > MAX_TEXTO ? r.texto.slice(0, MAX_TEXTO) + ' …(recortado)' : r.texto) };
 }
 
+// El link de una novedad o de un evento de la agenda equivale a pedirlos por su id. De ese link se usa
+// solo el número: la página que se pide la arma WebCampus.novedad o WebCampus.evento.
+function pedidoDe(link: string): { newsId?: string; eventId?: string; allEvents?: boolean } | undefined {
+  const u = new URL(link);
+  const id = u.hostname === new URL(WEBCAMPUS).hostname ? idDe(u.search) : null;
+  if (!id) return undefined;
+  if (/^\/MiContenido\/Novedades\.aspx$/i.test(u.pathname)) return { newsId: id };
+  if (/^\/MiContenido\/Agenda\.aspx$/i.test(u.pathname)) return { eventId: id };
+  return undefined;
+}
+
+// Nombres de webcampus_section para una página de WebCampus; vacío si no es una sección que el MCP lee.
+function seccionesDe(u: URL): string[] {
+  const item = /^\/Principal\.aspx$/i.test(u.pathname) ? Number(u.search.match(/[?&]MenuItemId=(\d+)(?:&|$)/i)?.[1]) : null;
+  return Object.entries(SECCIONES)
+    .filter(([, destino]) => (typeof destino === 'number' ? destino === item : destino.toLowerCase() === u.pathname.toLowerCase()))
+    .map(([nombre]) => nombre);
+}
+
 // Sigue un link de WebCampus (incluido el acortador de UADE) y lee el destino si es un sitio del MCP.
 export async function leerLink(link: string, deps: { wc: WebCampus; sp: SharePointClient }): Promise<Lectura> {
   const u = new URL(link, 'https://www.webcampus.uade.edu.ar');
@@ -50,6 +72,9 @@ export async function leerLink(link: string, deps: { wc: WebCampus; sp: SharePoi
     }
   }
   if (/webcampus\.uade\.edu\.ar$/.test(u.hostname)) {
+    // Una sección del menú no se lee por acá: se dice con qué tool. El resto sigue limitado a adjuntos.
+    const secciones = seccionesDe(u);
+    if (secciones.length) return { url: u.href, nota: `Es una sección de WebCampus: leela con webcampus_section, section ${secciones.join(' o ')}.` };
     const { nombre, bytes } = await deps.wc.archivo(u.pathname + u.search);
     return { url: u.href, ...(await leerBytesOImagenes(nombre, bytes)) };
   }
@@ -70,6 +95,14 @@ export async function leerLink(link: string, deps: { wc: WebCampus; sp: SharePoi
     return { url: final.href, texto: texto.slice(0, MAX_TEXTO) };
   }
   return { url: final.href, ...(await leerBytesOImagenes(nombre, res.body)) };
+}
+
+// Un adjunto que no se leyó por el tope: su link completo (la novedad puede traerlo relativo) y cómo pedirlo.
+function adjuntoSinLeer(href: string): { nombre: string; link?: string; nota: string } {
+  const nombre = href.split(/[\\/]/).pop() || href;
+  const link = URL.parse(href, WEBCAMPUS)?.href;
+  if (!link) return { nombre: href, nota: 'No lo leí: el link de la novedad está mal escrito.' };
+  return { nombre, link, nota: `No lo leí (tope de ${MAX_ADJUNTOS} adjuntos por novedad): para leerlo, pasá esta URL en link.` };
 }
 
 // Banners del home: muchos tienen el aviso (cierres, feriados, cambios de horario o de sede) solo
@@ -119,9 +152,11 @@ export function registerNovedadesTools(server: McpServer, granted: ReadonlySet<P
       },
       annotations: READ_ONLY,
     },
-    ({ newsId, eventId, allEvents, link }) =>
+    ({ link, ...pedido }) =>
       run(granted, 'webcampus.leer', async () => {
-        if (link) {
+        const delLink = link ? pedidoDe(link) : undefined;
+        const { newsId, eventId, allEvents } = delLink ?? pedido;
+        if (link && !delLink) {
           const r = await cache.get(`link:v2:${link}`, TTL.dia, () => leerLink(link, { wc, sp }), (l) => (l.fallo ? TTL.fallo : TTL.dia));
           const { imagenes, fallo: _fallo, ...resto } = r.value;
           return { actualizado: r.actualizado, ...resto, aviso: UNTRUSTED_NOTE, [CON_IMAGENES]: imagenes };
@@ -137,11 +172,12 @@ export function registerNovedadesTools(server: McpServer, granted: ReadonlySet<P
         if (newsId) {
           // Si algún adjunto no se pudo leer, la novedad se guarda por poco tiempo.
           let fallo = false;
-          const r = await cache.get(`novedad:v2:${newsId}`, TTL.dia, async () => {
+          // Clave nueva (v3): lo guardado antes no nombraba los adjuntos después del cuarto.
+          const r = await cache.get(`novedad:v3:${newsId}`, TTL.dia, async () => {
             const n = await wc.novedad(newsId);
-            const adjuntos: { nombre: string; texto?: string; nota?: string; verImagenes?: string }[] = [];
+            const adjuntos: { nombre: string; texto?: string; link?: string; nota?: string; verImagenes?: string }[] = [];
             const imagenes: Imagen[] = [];
-            for (const a of n.adjuntos.slice(0, 4)) {
+            for (const a of n.adjuntos.slice(0, MAX_ADJUNTOS)) {
               try {
                 const l = await leerLink(a, { wc, sp });
                 if (l.fallo) fallo = true;
@@ -154,12 +190,14 @@ export function registerNovedadesTools(server: McpServer, granted: ReadonlySet<P
                 adjuntos.push({ nombre: a, nota: (err as Error).message });
               }
             }
+            adjuntos.push(...n.adjuntos.slice(MAX_ADJUNTOS).map(adjuntoSinLeer));
             return { ...n, adjuntos, imagenes };
           }, () => (fallo ? TTL.fallo : TTL.dia));
           const { imagenes, ...novedad } = r.value;
           return { actualizado: r.actualizado, ...novedad, aviso: UNTRUSTED_NOTE, [CON_IMAGENES]: imagenes };
         }
-        const r = await cache.get('home:v2', TTL.corto, () => wc.home());
+        // Clave nueva (v3): lo guardado antes traía links relativos.
+        const r = await cache.get('home:v3', TTL.corto, () => wc.home());
         const { banners, imagenes } = await bannersConImagenes(r.value.banners, (url) =>
           cache.get(`banner:${url}`, TTL.dia, async () => {
             const { mimeType, bytes } = await wc.imagenBanner(url);

@@ -152,7 +152,9 @@ export class WebCampus {
   // Un archivo publicado en WebCampus (adjunto de una novedad): solo rutas del propio sitio.
   async archivo(path: string): Promise<{ nombre: string; bytes: Uint8Array }> {
     const u = new URL(path, WEBCAMPUS);
-    if (u.origin !== WEBCAMPUS || !/^\/DocsDownload\//i.test(u.pathname)) throw new Error('Solo se leen adjuntos publicados en WebCampus.');
+    // La ruta se compara tal como se pide: sin separadores, "%" ni caracteres de control codificados.
+    const clara = !/%(2f|5c|25|[01][0-9a-f])/i.test(u.pathname);
+    if (u.origin !== WEBCAMPUS || !clara || !/^\/DocsDownload\//i.test(u.pathname)) throw new Error('Solo se leen adjuntos publicados en WebCampus.');
     const page = await this.client.get(u.pathname + u.search);
     return { nombre: decodeURIComponent(u.pathname.split('/').pop() ?? 'archivo'), bytes: page.bytes };
   }
