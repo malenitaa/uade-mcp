@@ -7,6 +7,7 @@
 import { createInterface } from 'node:readline/promises';
 import { chromium, type BrowserContext } from 'playwright-core';
 import { findBrowser } from '../../net/browser.js';
+import { loginCommand } from '../../net/session.js';
 import { ARGS_NAVEGADOR, browserProfileDir, browserProfileExists, SIN_LLAVERO_FALSO } from '../../auth/login.js';
 
 // Mismo perfil que el login general: la sesión de Microsoft es una sola para WebCampus, Teams y el resto.
@@ -20,7 +21,7 @@ export function teamsProfileExists(): boolean {
 
 export class TeamsLoginError extends Error {
   constructor() {
-    super('No hay sesión de Microsoft para Teams, o venció. Llamá la tool uade_login (o en una terminal: node "' + process.argv[1] + '" login) e intentá de nuevo.');
+    super(`No hay sesión de Microsoft para Teams, o venció. Llamá la tool uade_login (o en una terminal: ${loginCommand()}) e intentá de nuevo.`);
     this.name = 'TeamsLoginError';
   }
 }

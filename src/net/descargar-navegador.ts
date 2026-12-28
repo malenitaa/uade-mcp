@@ -13,6 +13,7 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
+import { comando } from '../comando.js';
 import { browsersDir, navegadorDescargado } from './browser.js';
 import { HOSTS_DESCARGA_NAVEGADOR, PolicyError } from './policy.js';
 
@@ -36,7 +37,7 @@ export function descripcionDescarga(): string {
   return [
     `Se descarga Chromium ("Chrome for Testing" ${chromium}, el que usa Playwright), unos ${TAMANO_APROX_MB} MB de descarga (~${TAMANO_EN_DISCO_APROX_MB} MB en disco), desde los servidores de Playwright (${[...HOSTS_DESCARGA_NAVEGADOR].join(', ')}).`,
     'Queda en ~/.uade-mcp/browsers, solo para el MCP (no toca el sistema ni otros navegadores). Lo usa para la ventana de inicio de sesión, la renovación de la sesión y Teams.',
-    'Se borra con: uade-mcp borrar-navegador.',
+    `Se borra con: ${comando('borrar-navegador')}.`,
   ].join('\n');
 }
 
