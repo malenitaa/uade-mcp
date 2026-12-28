@@ -7,8 +7,9 @@ import { z } from 'zod';
 import type { Permission } from '../auth/permissions.js';
 import { cache, TTL } from '../cache/cache.js';
 import { ErrorDeUso } from '../error-de-uso.js';
-import { extname } from 'node:path';
+import { extname, parse } from 'node:path';
 import { EXTENSIONES_DOCUMENTO, guardarEnSalida } from '../net/open-browser.js';
+import { EstadoHttpError } from '../net/session.js';
 import { leerArchivo, tipoLegible } from '../sources/docs/leer.js';
 import { SIN_CONTENIDO } from '../sources/docs/legible.js';
 import { SharePointClient, type EntradaSP } from '../sources/sharepoint/index.js';
@@ -80,6 +81,32 @@ export async function recorrerCarpeta(
   return { guardar, salteados };
 }
 
+// El mismo nombre aunque cambien las mayúsculas o cómo se guardó la tilde (junta o separada de la letra).
+const igual = (s: string): string => s.normalize('NFC').toLowerCase();
+// Las palabras del nombre, sin tildes ni signos y separadas por un espacio.
+const enPalabras = (s: string): string => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+// Los archivos que coinciden con lo pedido: gana el nombre exacto (con o sin la extensión), después el
+// mismo sin tildes ni signos, y al final los que lo contienen por palabras enteras: "clase 1" no es
+// "Clase 10". La última palabra, si tiene cuatro letras o más, puede ser el comienzo de otra ("graf").
+// No es la regla de nombres.ts, que para materias no mira el orden ni las palabras como "a": acá
+// "Tema A" abriría "Tema B" y "práctica 2", "Clase 2 - Práctica 1".
+function coincidentes(archivos: EntradaSP[], pedido: string): EntradaSP[] {
+  const q = enPalabras(pedido);
+  const frase = ` ${q}${/\p{L}{4,}$/u.test(q) ? '' : ' '}`;
+  const reglas: ((nombre: string) => boolean)[] = [
+    (n) => igual(n) === igual(pedido),
+    (n) => igual(parse(n).name) === igual(pedido),
+    (n) => enPalabras(n) === q || enPalabras(parse(n).name) === q,
+    (n) => ` ${enPalabras(n)} `.includes(frase),
+  ];
+  for (const regla of reglas) {
+    const hay = archivos.filter((e) => regla(e.nombre));
+    if (hay.length) return hay;
+  }
+  return [];
+}
+
 export function registerMaterialesTools(
   server: McpServer,
   granted: ReadonlySet<Permission>,
@@ -94,14 +121,20 @@ export function registerMaterialesTools(
     if (!aula) throw new ErrorDeUso(`No encontré el aula ${idAula} en tus cursos.`);
     const site = siteDeLink(aula.links.apuntesTeams) ?? siteDeLink(aula.links.apuntesMateria);
     if (!site) throw new ErrorDeUso(`La materia "${aula.materia}" no tiene apuntes de Teams enlazados en WebCampus.`);
+    // Solo un código de error de SharePoint habilita a probar el otro nombre; la sesión vencida o la falta
+    // de red cortan acá. No está comprobado que una carpeta que no existe conteste 404: con otro código se
+    // prueba igual el segundo nombre, pero si tampoco está se informa ese error y no que no existe.
+    let falla: EstadoHttpError | undefined;
     for (const lib of LIBRERIAS) {
       try {
         await sp.listar(`${site}/${lib}`);
         return { root: `${site}/${lib}`, materia: aula.materia };
-      } catch {
-        /* probar el otro nombre */
+      } catch (err) {
+        if (!(err instanceof EstadoHttpError)) throw err;
+        if (err.status !== 404) falla ??= err;
       }
     }
+    if (falla) throw falla;
     throw new ErrorDeUso(`No encontré la carpeta de materiales de "${aula.materia}" (ni "Materiales de clase" ni "Class Materials").`);
   }
 
@@ -116,9 +149,10 @@ export function registerMaterialesTools(
   }
 
   function buscarArchivo(lista: EntradaSP[], read: string, folder: string | undefined): EntradaSP {
-    const q = read.toLowerCase();
     const archivos = lista.filter((e) => e.tipo === 'archivo');
-    const file = archivos.find((e) => e.nombre.toLowerCase() === q) ?? archivos.find((e) => e.nombre.toLowerCase().includes(q));
+    const hay = coincidentes(archivos, read);
+    if (hay.length > 1) throw new ErrorDeUso(`"${read}" coincide con varios archivos: ${hay.map((e) => e.nombre).join('; ')}. Preguntale al estudiante cuál y pasá el nombre completo.`);
+    const file = hay[0];
     if (!file) throw new ErrorDeUso(`No encontré "${read}" en ${folder ?? 'Materiales de clase'}. Archivos: ${archivos.map((e) => e.nombre).join(', ')}`);
     if (file.tamanoKB && file.tamanoKB > MAX_BAJA_KB) throw new ErrorDeUso(`"${file.nombre}" pesa ${file.tamanoKB} KB; es demasiado grande para abrirlo desde acá.`);
     return file;

@@ -8,7 +8,7 @@ const clean = (s: string | undefined): string => (s ?? '').replace(/\s+/g, ' ').
 
 export interface Banner {
   titulo: string | null; // texto alternativo; muchos banners tienen el aviso solo dentro de la imagen
-  link: string | null; // tal como está en WebCampus (puede ser un acortador de UADE)
+  link: string | null; // URL completa (WebCampus puede escribirla relativa); puede ser un acortador de UADE
   imagen: string | null; // URL absoluta de la imagen, solo si está en WebCampus
 }
 
@@ -57,7 +57,7 @@ export function fechaAgenda(dia: string, mes: string, hoy = new Date()): string 
   return `${anio}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 }
 
-const idDe = (href: string | undefined): string | null => href?.match(/[?&]Id=(\d+)/i)?.[1] ?? null;
+export const idDe = (href: string | undefined): string | null => href?.match(/[?&]Id=(\d+)/i)?.[1] ?? null;
 
 export function parseHome(html: string, hoy = new Date()): Home {
   const $ = cheerio.load(html);
@@ -70,7 +70,7 @@ export function parseHome(html: string, hoy = new Date()): Home {
     const img = $(it).find('img').first();
     const titulo = clean(a.attr('data-label') || img.attr('alt') || img.attr('title')) || null;
     const href = clean(a.attr('href'));
-    const link = href && href !== '#' ? href : null;
+    const link = href && href !== '#' ? (URL.parse(href, WEBCAMPUS_HOME)?.href ?? null) : null;
     const imagen = imagenDe(img.attr('src'));
     if (!titulo && !link && !imagen) return;
     banners.push({ titulo, link, imagen });

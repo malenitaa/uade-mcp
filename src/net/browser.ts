@@ -7,6 +7,7 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { configDir } from '../auth/permissions.js';
+import { comando } from '../comando.js';
 import { ErrorDeUso } from '../error-de-uso.js';
 
 const CANDIDATES: Record<string, string[]> = {
@@ -34,7 +35,7 @@ const EJECUTABLE_DESCARGADO: Record<string, string[]> = {
   'linux-arm64': ['chrome-linux-arm64', 'chrome'],
 };
 
-export const COMANDO_INSTALAR = 'uade-mcp instalar-navegador';
+export const COMANDO_INSTALAR = comando('instalar-navegador');
 
 export type Origen = 'UADE_MCP_BROWSER' | 'instalado' | 'descargado';
 

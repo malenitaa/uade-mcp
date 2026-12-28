@@ -25,6 +25,7 @@ import { READ_ONLY, run, toArgentineDates } from './common.js';
 import { UNTRUSTED_NOTE } from '../untrusted.js';
 import { conVentana } from './turno-ventana.js';
 import { avisoDeCopia, leerVentanas } from './ventanas.js';
+import { leerPrevios } from './webcampus.js';
 import { MATERIA, PLAN } from '../codigos.js';
 
 const CONFIRMAR_MS = 5 * 60_000;
@@ -69,7 +70,11 @@ export function registerPiaTools(
   });
   const fuentesPrevio = (avisos: Set<string>) => ({
     ventanas: () => ventanas(avisos),
-    examenes: async (materia: string) => leido(avisos, 'el cronograma de previos sale', await cache.get(`previos:${materia}`, TTL.medio, () => wc.examenesPrevios(materia))).examenes.filter((e) => e.codigo === materia || e.codigo.replace(/^[A-Z]/, '') === materia),
+    examenes: async (materia: string) => {
+      const r = leido(avisos, 'el cronograma de previos sale', await leerPrevios(wc, materia));
+      r.avisos?.forEach((a) => avisos.add(a));
+      return r.examenes.filter((e) => e.codigo === materia || e.codigo.replace(/^[A-Z]/, '') === materia);
+    },
     puedeRendir: async (materia: string) => {
       const [h, c] = await Promise.all([cache.get('historial:', TTL.dia, () => wc.historial()), cache.get('correlativas:', TTL.semana, () => wc.correlativas())]);
       const e = elegibilidad(leido(avisos, 'el historial sale', h).materias, leido(avisos, 'las correlativas salen', c));
