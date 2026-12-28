@@ -20,6 +20,14 @@ export class SessionExpiredError extends Error {
   }
 }
 
+// El sitio contestó con un código de error. El número va aparte para que quien llama distinga "no
+// existe" de una falla sin leer el mensaje.
+export class EstadoHttpError extends Error {
+  constructor(sitio: string, readonly status: number) {
+    super(`${sitio} respondió ${status}`);
+  }
+}
+
 export interface Page {
   html: string;
   url: URL;
@@ -151,7 +159,7 @@ export class SessionClient {
       if (this.site.sesionPorUrl) throw new Error(`${this.site.nombre} rechazó el acceso (${res.status}). El link de la ventana de inscripción no alcanzó para entrar.`);
       throw new SessionExpiredError(this.site.nombre);
     }
-    if (res.status >= 400) throw new Error(`${this.site.nombre} respondió ${res.status}`);
+    if (res.status >= 400) throw new EstadoHttpError(this.site.nombre, res.status);
     return { html: res.text(), url: res.url, bytes: res.body };
   }
 }
