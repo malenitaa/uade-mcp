@@ -1,11 +1,19 @@
 // Renovación automática de sesión y la tool uade_login (con login simulado: no abre navegadores).
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { iniciarSesion } from '../src/auth/login.js';
 import { olvidarRenovacionFallida, setRenovador, SessionExpiredError } from '../src/net/session.js';
 import { WebCampusClient, type SessionStore } from '../src/sources/webcampus/client.js';
 import { registerLoginTools } from '../src/tools/login.js';
 
-afterEach(() => { vi.unstubAllGlobals(); setRenovador(null); });
+// Para los casos que corren el inicio de sesión de verdad: el navegador es siempre uno simulado.
+const amb = vi.hoisted(() => {
+  process.env.UADE_MCP_BROWSER = process.execPath; // existe, pero nunca se ejecuta: playwright está simulado
+  return { lanzar: null as null | (() => Promise<unknown>) };
+});
+vi.mock('playwright-core', () => ({ chromium: { launchPersistentContext: async () => { if (!amb.lanzar) throw new Error('sin navegador en este test'); return amb.lanzar(); } } }));
+
+afterEach(() => { vi.unstubAllGlobals(); setRenovador(null); vi.useRealTimers(); amb.lanzar = null; });
 
 const store = (): SessionStore & { cookie: string | null } => {
   const s = { cookie: null as string | null, load: () => s.cookie, save: (c: string) => { s.cookie = c; } };
@@ -84,5 +92,97 @@ describe('uade_login', () => {
     expect(r2.content[0]!.text).toContain('ya está abierta');
     expect(login).toHaveBeenCalledTimes(2);
     terminar({ ok: true, guardadas: ['WebCampus'] });
+  });
+
+  // #133: la ventana puede no abrirse nunca, o abrirse y que el login falle después.
+  const DICE_QUE_ABRIO = /se abrió la ventana|ya está abierta/i;
+  // Un navegador que abre y espera a la persona hasta que se llama a `terminar`; WebCampus no da cookies.
+  const ventanaQueEspera = () => {
+    let terminar!: () => void;
+    const espera = new Promise<void>((res) => { terminar = res; });
+    const page = { goto: async () => {}, bringToFront: async () => {}, click: async () => {}, waitForURL: () => espera };
+    return { ctx: { pages: () => [page], cookies: async () => [], close: async () => {} }, terminar };
+  };
+
+  it('si el navegador no arranca, lo dice con el motivo y ninguna respuesta afirma que se abrió la ventana', async () => {
+    amb.lanzar = async () => { throw new Error('browserType.launchPersistentContext: Target page, context or browser has been closed\nMissing X server or $DISPLAY\nhttps://ejemplo.invalid/entrar?firma=FICTICIA'); };
+    const { tool } = armar(iniciarSesion);
+    for (let i = 0; i < 3; i++) {
+      const r = await tool({});
+      expect(r.content[0]!.text).toContain('Missing X server or $DISPLAY');
+      expect(r.content[0]!.text).not.toMatch(DICE_QUE_ABRIO);
+      expect(r.content[0]!.text).not.toContain('FICTICIA');
+      expect(r.isError).toBe(true);
+    }
+  });
+
+  it('si el navegador arranca, contesta que se abrió sin esperar a que la persona termine', async () => {
+    const { ctx, terminar } = ventanaQueEspera();
+    amb.lanzar = async () => ctx;
+    const { tool } = armar(iniciarSesion);
+    const r = await tool({});
+    expect(r.isError).toBeFalsy();
+    expect(r.content[0]!.text).toContain('Se abrió la ventana');
+    expect((await tool({})).content[0]!.text).toContain('ya está abierta');
+    terminar();
+    await vi.waitFor(async () => expect((await tool({})).content[0]!.text).toContain('WebCampus no entregó la cookie de sesión'));
+  });
+
+  it('si el navegador tarda en arrancar, contesta igual y no afirma que se abrió hasta que se abre', async () => {
+    vi.useFakeTimers();
+    const { ctx, terminar } = ventanaQueEspera();
+    let arrancar!: () => void;
+    amb.lanzar = () => new Promise((res) => { arrancar = () => res(ctx); });
+    const { tool } = armar(iniciarSesion);
+    const primera = tool({});
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect((await primera).content[0]!.text).not.toMatch(DICE_QUE_ABRIO);
+    const segunda = tool({});
+    await vi.advanceTimersByTimeAsync(1000);
+    arrancar();
+    expect((await segunda).content[0]!.text).toContain('Se abrió la ventana');
+    terminar();
+    await vi.advanceTimersByTimeAsync(0);
+  });
+
+  it('si el navegador tarda y al final no arranca, la llamada siguiente da el motivo sin hablar de una ventana abierta', async () => {
+    vi.useFakeTimers();
+    let fallar!: (e: Error) => void;
+    amb.lanzar = () => new Promise((_, rej) => { fallar = rej; });
+    const { tool } = armar(iniciarSesion);
+    const primera = tool({});
+    await vi.advanceTimersByTimeAsync(10_000);
+    await primera;
+    fallar(new Error('Missing X server or $DISPLAY'));
+    await vi.advanceTimersByTimeAsync(0);
+    const r = await tool({});
+    expect(r.isError).toBe(true);
+    expect(r.content[0]!.text).toContain('Missing X server or $DISPLAY');
+    expect(r.content[0]!.text).not.toMatch(/se abrió|abierta|se cerró/i);
+  });
+
+  it('si el login falla después de abrir la ventana, la llamada siguiente cuenta el motivo una vez y la otra vuelve a abrir', async () => {
+    let fallar!: (e: Error) => void;
+    const login = vi.fn((op: { interactivo: boolean }) => op.interactivo ? new Promise<{ ok: boolean; guardadas: string[] }>((_, rej) => { fallar = rej; }) : Promise.resolve({ ok: false, guardadas: [] }));
+    const { tool } = armar(login);
+    expect((await tool({})).content[0]!.text).toContain('Se abrió la ventana');
+    fallar(new Error('page.goto: net::ERR_FAILED en https://ejemplo.invalid/entrar?firma=FICTICIA'));
+    await new Promise((r) => setTimeout(r, 0));
+    const r = await tool({});
+    expect(r.isError).toBe(true);
+    expect(r.content[0]!.text).toContain('net::ERR_FAILED en https://ejemplo.invalid/entrar');
+    expect(r.content[0]!.text).not.toMatch(/FICTICIA|se abrió la ventana/i);
+    expect(login).toHaveBeenCalledTimes(2); // contar el motivo no abre nada
+    expect((await tool({})).content[0]!.text).toContain('Se abrió la ventana');
+    expect(login).toHaveBeenCalledTimes(4);
+  });
+
+  it('si el intento sin ventana se corta con un error, lo cuenta sin la query de la URL', async () => {
+    const login = vi.fn(async () => { throw new Error('page.goto: net::ERR_FAILED en https://ejemplo.invalid/entrar?firma=FICTICIA'); });
+    const r = await armar(login).tool({});
+    expect(r.isError).toBe(true);
+    expect(r.content[0]!.text).toContain('net::ERR_FAILED en https://ejemplo.invalid/entrar');
+    expect(r.content[0]!.text).not.toContain('FICTICIA');
+    expect(login).toHaveBeenCalledTimes(1);
   });
 });
