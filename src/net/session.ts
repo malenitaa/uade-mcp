@@ -118,6 +118,8 @@ export class SessionClient {
       if (err instanceof SessionExpiredError && !reintento && !this.site.sesionPorUrl && (await renovarSesion())) {
         return this.request(path, init, true);
       }
+      // La renovación dijo que alcanzó y no alcanzó: se recuerda igual que una fallida.
+      if (err instanceof SessionExpiredError && reintento) falloEn = Date.now();
       throw err;
     }
   }
