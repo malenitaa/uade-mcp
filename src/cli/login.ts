@@ -10,7 +10,7 @@ export async function login(): Promise<void> {
   if (browserProfileExists()) {
     console.log('Probando renovar la sesión sin pedirte nada…');
     const r = await iniciarSesion({ interactivo: false, log: console.log });
-    if (r.ok) return console.log(`Listo, sin ventana: ${r.guardadas.join(', ')}.`);
+    if (r.ok) return console.log(`Listo, sin ventana: ${r.guardadas.join(', ') || r.motivo}.`);
     console.log(`No alcanzó (${r.motivo}).`);
   }
   console.log('\n' + mensajeVentana(navegador) + '\n');

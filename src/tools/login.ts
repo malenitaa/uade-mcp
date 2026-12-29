@@ -38,7 +38,7 @@ export function registerLoginTools(server: McpServer, login: (op: { interactivo:
   const texto = (t: string, isError = false): ToolResult => ({ content: [{ type: 'text', text: t }], isError });
   const fallo = (err: unknown): Resultado => ({ ok: false, guardadas: [], motivo: (err as Error).message });
   const motivo = (r: Resultado) => sinQuery(r.motivo ?? 'sin más detalle');
-  const renovada = (r: Resultado) => texto(`Sesión renovada sin ventana: ${r.guardadas.join(', ')}. Volvé a llamar la tool que había fallado.`);
+  const renovada = (r: Resultado) => texto(`Sesión renovada sin ventana: ${r.guardadas.join(', ') || r.motivo}. Volvé a llamar la tool que había fallado.`);
 
   // Espera a que la ventana se abra, no a que la persona termine.
   const esperarVentana = async (e: Abriendo, navegador: string, antes = ''): Promise<ToolResult> => {
