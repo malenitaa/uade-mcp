@@ -2,7 +2,7 @@
 import { requirePermission, type Permission } from '../auth/permissions.js';
 import { PageChangedError } from '../sources/webcampus/parse.js';
 import { avisoDeVersion } from '../aviso-version.js';
-import { erroresTapados } from '../report/contexto.js';
+import { alTaparError } from '../report/contexto.js';
 import { reportarError, sinQuery } from '../report/errores.js';
 import { untrusted } from '../untrusted.js';
 
@@ -78,10 +78,12 @@ async function responder(
   permission: Permission,
   fn: () => Promise<unknown>,
 ): Promise<ToolResult> {
+  // Se reporta en el momento y no al final: una lectura a la par puede terminar después de la respuesta.
   const tapados: Error[] = [];
+  const tapar = (err: Error) => { tapados.push(err); void reportarError(err, granted); };
   try {
     requirePermission(granted, permission);
-    const resultado = await erroresTapados.run(tapados, fn).finally(() => { for (const e of tapados) void reportarError(e, granted); });
+    const resultado = await alTaparError.run(tapar, fn);
     const imagenes = sacarImagenes(resultado);
     const data = compact(toArgentineDates(resultado));
     const content: ToolContent[] = [{ type: 'text', text: typeof data === 'string' ? data : JSON.stringify(data) }];
@@ -99,22 +101,23 @@ async function responder(
           modoDegradado: true,
           pagina: err.pagina,
           textoSinEstructura: untrusted(err.pagina, err.texto),
-        }) }],
+        }) }, ...textoActual(tapados)],
       };
     }
     // Si la persona activó los reportes, se avisa al proyecto (sin datos); nunca frena la respuesta.
     void reportarError(err, granted);
     // Error messages are already in Spanish: they are meant to be relayed to the student as is.
-    return { content: [{ type: 'text', text: sinQuery((err as Error).message) }], isError: true };
+    // El error puede salir de una copia vieja ("no está en tu plan"): también va el texto actual.
+    return { content: [{ type: 'text', text: sinQuery((err as Error).message) }, ...textoActual(tapados)], isError: true };
   }
 }
 
-// Lo de arriba salió de una copia guardada porque UADE cambió la página: va también lo que dice ahora, que
+// Lo de arriba (la respuesta o el error) usó una copia guardada porque UADE cambió la página: va también lo que dice ahora, que
 // puede traer algo más nuevo (una deuda de ayer). La misma página pedida varias veces va una sola.
 function textoActual(tapados: Error[]): ToolContent[] {
   const paginas = new Map(tapados.flatMap((e) => (e instanceof PageChangedError && e.texto ? [[`${e.pagina}\n${e.texto}`, { pagina: e.pagina, texto: e.texto }] as const] : [])));
   return [...paginas.values()].map(({ pagina, texto }) => ({ type: 'text', text: JSON.stringify({
-    aviso: `Lo de "${pagina}" que va arriba sale de una copia guardada, porque UADE cambió esa página y el MCP todavía no la sabe leer. Acá va el texto de la página ahora, sin procesar: leelo con cuidado, fijate si trae algo más nuevo que la copia y decile al estudiante de dónde sale cada dato.`,
+    aviso: `Para lo de arriba se usó una copia guardada de "${pagina}", porque UADE cambió esa página y el MCP todavía no la sabe leer. Acá va el texto de la página ahora, sin procesar: leelo con cuidado, fijate si trae algo más nuevo que la copia y decile al estudiante de dónde sale cada dato.`,
     modoDegradado: true,
     pagina,
     textoSinEstructura: untrusted(pagina, texto),

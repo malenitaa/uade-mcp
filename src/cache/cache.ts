@@ -7,7 +7,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node
 import { join } from 'node:path';
 import { Entry } from '@napi-rs/keyring';
 import { configDir } from '../auth/permissions.js';
-import { erroresTapados } from '../report/contexto.js';
+import { alTaparError } from '../report/contexto.js';
 
 const HORA = 60 * 60 * 1000;
 export const TTL = {
@@ -146,7 +146,7 @@ export class Cache {
       const viejo = this.enabled ? this.load()[key] : undefined;
       if (!viejo) throw err;
       const { motivo, delMcp } = motivoDe(err);
-      if (delMcp) erroresTapados.getStore()?.push(err as Error);
+      if (delMcp) alTaparError.getStore()?.(err as Error);
       return { value: viejo.value as T, actualizado: `${new Date(viejo.at).toISOString()} (copia guardada, no se pudo actualizar: ${motivo})` };
     }
     const at = this.now();

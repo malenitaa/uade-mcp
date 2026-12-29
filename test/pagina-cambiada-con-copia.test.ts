@@ -1,7 +1,8 @@
 // #137: si UADE cambió una página y hay copia guardada, la respuesta dice el motivo real, trae la copia y
 // también el texto actual, y el cambio se reporta igual que cuando no hay copia.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 // Carpeta de datos temporal, llavero en memoria y sin red: nada real se toca.
 const amb = vi.hoisted(() => {
@@ -98,6 +99,44 @@ describe('varias páginas en una respuesta', () => {
     const r = await run(new Set(['webcampus.leer']) as never, 'webcampus.leer', async () => [await leer('A'), await leer('B'), await leer('A')]) as R;
     const textos = r.content.slice(1).map((x) => JSON.parse(x.text).textoSinEstructura.match(/página de ./)[0]);
     expect(textos).toEqual(['página de A', 'página de B']);
+  });
+});
+
+describe('cuando la consulta termina en error', () => {
+  // Una copia vencida de una página que cambió, y lo que haga con ella la consulta.
+  async function consulta(fn: (leer: () => Promise<unknown>) => Promise<unknown>) {
+    const { Cache } = await import('../src/cache/cache.js');
+    const { run } = await import('../src/tools/common.js');
+    const { PageChangedError } = await import('../src/sources/webcampus/parse.js');
+    let ahora = 0;
+    const c = new Cache(undefined, undefined, true, () => ahora);
+    await c.get('k', 1, async () => 'historial viejo');
+    ahora = 10;
+    const reportes: string[] = [];
+    vi.stubGlobal('fetch', async (_u: URL, i: RequestInit) => { reportes.push(JSON.parse(String(i.body)).tipo); return new Response('ok'); });
+    const leer = () => c.get('k', 1, async () => { await new Promise((x) => setTimeout(x, 20)); throw new PageChangedError('historial', '<p>MATERIA NUEVA</p>'); });
+    const r = await run(new Set(['webcampus.leer', 'reportes.errores']) as never, 'webcampus.leer', () => fn(leer)) as R;
+    await new Promise((x) => setTimeout(x, 60));
+    return { r, reportes };
+  }
+  it('después de usar la copia, va igual el texto actual: el error puede salir de un dato viejo', async () => {
+    const { r } = await consulta(async (leer) => { await leer(); throw new Error('"X" no está en tu plan'); });
+    expect(r.isError).toBe(true);
+    expect(r.content[0]!.text).toContain('no está en tu plan');
+    expect(JSON.parse(r.content[1]!.text).textoSinEstructura).toContain('MATERIA NUEVA');
+  });
+  it('si otra página cambió y no tenía copia, van las dos', async () => {
+    const { r } = await consulta(async (leer) => { await leer(); throw new (await import('../src/sources/webcampus/parse.js')).PageChangedError('correlativas', '<p>CORRELATIVAS NUEVAS</p>'); });
+    expect(r.content.map((x) => JSON.parse(x.text).pagina)).toEqual(['correlativas', 'historial']);
+  });
+  it('una lectura a la par que termina después de la respuesta se reporta igual', async () => {
+    const { reportes } = await consulta((leer) => Promise.all([leer(), Promise.reject(new Error('otra cosa'))]));
+    expect(reportes.sort()).toEqual(['Error', 'PageChangedError']);
+  });
+  it.each(['null', '"texto"', '3', '{roto'])('con reportes.json dañado (%s) el reporte sale y no rompe nada', async (contenido) => {
+    writeFileSync(join(process.env.UADE_MCP_HOME!, 'reportes.json'), contenido);
+    const { reportarError } = await import('../src/report/errores.js');
+    await expect(reportarError(new Error('x'), new Set(['reportes.errores']) as never, { tool: 't', enviar: async () => {} })).resolves.toMatchObject({ tool: 't' });
   });
 });
 

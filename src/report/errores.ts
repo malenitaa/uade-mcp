@@ -80,7 +80,10 @@ const clave = (r: Reporte) => `${r.tool}|${r.tipo}|${r.pagina ?? ''}`;
 function yaReportadoHoy(r: Reporte, dir: string): boolean {
   const archivo = join(dir, 'reportes.json');
   let d: Record<string, string> = {};
-  try { d = JSON.parse(readFileSync(archivo, 'utf8')); } catch { /* primera vez */ }
+  try {
+    const leido: unknown = JSON.parse(readFileSync(archivo, 'utf8'));
+    if (leido && typeof leido === 'object') d = leido as Record<string, string>; // dañado: como la primera vez
+  } catch { /* primera vez */ }
   const hoy = new Date().toISOString().slice(0, 10);
   if (d[clave(r)] === hoy) return true;
   for (const k of Object.keys(d)) if (d[k] !== hoy) delete d[k];
