@@ -7,6 +7,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node
 import { join } from 'node:path';
 import { Entry } from '@napi-rs/keyring';
 import { configDir } from '../auth/permissions.js';
+import { alTaparError } from '../report/contexto.js';
 
 const HORA = 60 * 60 * 1000;
 export const TTL = {
@@ -33,6 +34,17 @@ export interface KeyStore {
 // Dos lecturas del llavero dan la misma clave (o las dos dicen que no hay). Si alguna no contestó, no.
 const mismaClave = (a: Buffer | null | undefined, b: Buffer | null | undefined): boolean =>
   a !== undefined && b !== undefined && (a === null || b === null ? a === b : a.equals(b));
+
+// Por qué no se pudo refrescar. `delMcp`: UADE contestó y lo que falló es leerlo, así que hay algo para
+// arreglar acá. Sin red o con la conexión cortada, fetch también tira un TypeError: ese no cuenta.
+function motivoDe(err: unknown): { motivo: string; delMcp: boolean } {
+  const e = err instanceof Error ? err : new Error();
+  if (e.name === 'SessionExpiredError') return { motivo: 'sesión vencida', delMcp: false };
+  if (e.name === 'PageChangedError') return { motivo: 'UADE cambió la página y el MCP todavía no la sabe leer', delMcp: true };
+  const deRed = e instanceof TypeError && /^(fetch failed|terminated)$/.test(e.message);
+  if (!deRed && [TypeError, ReferenceError, RangeError, SyntaxError].some((T) => e instanceof T)) return { motivo: 'el MCP no pudo leer la respuesta', delMcp: true };
+  return { motivo: 'UADE no respondió', delMcp: false };
+}
 
 const keychainKey: KeyStore = {
   get: () => {
@@ -129,11 +141,12 @@ export class Cache {
     try {
       value = await fn();
     } catch (err) {
-      // Si UADE no responde (sesión vencida, caída) pero hay una copia vieja, se devuelve esa y se
-      // avisa en `actualizado` por qué no se pudo refrescar. Mejor una respuesta fechada que ninguna.
+      // Si no se puede refrescar (sesión vencida, UADE caída, una página que cambió) pero hay una copia
+      // vieja, se devuelve esa y se avisa en `actualizado` por qué. Mejor una respuesta fechada que ninguna.
       const viejo = this.enabled ? this.load()[key] : undefined;
       if (!viejo) throw err;
-      const motivo = err instanceof Error && err.name === 'SessionExpiredError' ? 'sesión vencida' : 'UADE no respondió';
+      const { motivo, delMcp } = motivoDe(err);
+      if (delMcp) alTaparError.getStore()?.(err as Error);
       return { value: viejo.value as T, actualizado: `${new Date(viejo.at).toISOString()} (copia guardada, no se pudo actualizar: ${motivo})` };
     }
     const at = this.now();
