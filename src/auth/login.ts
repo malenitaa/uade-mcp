@@ -146,17 +146,10 @@ async function correr(op: Opciones, avisarAbierta: () => void): Promise<Resultad
   if (!op.interactivo && !browserProfileExists()) return { ok: false, guardadas: [], motivo: 'todavía no iniciaste sesión nunca' };
   // Chrome/Edge/Brave instalado o el Chromium propio del MCP; sin ninguno, NavegadorFaltante dice cómo descargarlo.
   const executablePath = findBrowser();
-  const propia = !ventana;
-  const ctx: BrowserContext = ventana ?? (await chromium.launchPersistentContext(browserProfileDir(), {
-    executablePath,
-    headless: !op.interactivo,
-    ignoreDefaultArgs: SIN_LLAVERO_FALSO,
-    args: ARGS_NAVEGADOR,
-  }));
   const guardadas: string[] = [];
   // Lo que cambie otro programa mientras esto corre vale más que lo que falta guardar acá. Un logout corta
   // siempre. Una sesión nueva también, salvo que la persona la esté por reemplazar iniciando sesión en la ventana.
-  const perfil = idDelPerfil();
+  let perfil = idDelPerfil();
   const habia = loadSession(SESSION_ACCOUNT) !== null;
   let sesion = sesionActual(SESSION_ACCOUNT);
   const cortar = (): Resultado | null => {
@@ -165,6 +158,14 @@ async function correr(op: Opciones, avisarAbierta: () => void): Promise<Resultad
     if (sesionActual(SESSION_ACCOUNT) !== sesion && (!op.interactivo || guardadas.length > 0)) return { ok: true, guardadas, motivo: 'otro programa ya guardó una sesión nueva' };
     return null;
   };
+  const propia = !ventana;
+  const ctx: BrowserContext = ventana ?? (await chromium.launchPersistentContext(browserProfileDir(), {
+    executablePath,
+    headless: !op.interactivo,
+    ignoreDefaultArgs: SIN_LLAVERO_FALSO,
+    args: ARGS_NAVEGADOR,
+  }));
+  perfil ??= idDelPerfil(); // la primera vez, la carpeta la crea el navegador
   const page = propia ? (ctx.pages()[0] ?? (await ctx.newPage())) : await ctx.newPage();
   if (op.interactivo) avisarAbierta();
   try {

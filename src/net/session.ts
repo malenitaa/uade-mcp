@@ -139,20 +139,21 @@ export class SessionClient {
   ): Promise<Page> {
     // El llavero es la fuente de verdad: si la persona volvió a iniciar sesión con el MCP abierto
     // se toma la sesión nueva, y si hizo logout no queda nada en memoria que la resucite.
+    // Primero de qué sesión se trata y después sus cookies: si cambia en el medio, al volver no coincide.
+    const sesion = this.store.sesion?.();
     this.cookie = this.store.load();
     if (!this.cookie && !this.site.sesionPorUrl) throw new SessionExpiredError(this.site.nombre);
     // Un path como "//otro-host/x" resolvería fuera del sitio y le mandaría estas cookies a otro host.
     const target = new URL(path, this.site.origin);
     if (target.origin !== this.site.origin) throw new PolicyError(`dirección fuera de ${this.site.nombre}`);
-    const sesion = this.store.sesion?.();
     const res = await safeFetch(target, { ...init, cookie: this.cookie ?? '' });
 
     // Si mientras tanto hubo un logout, entró otra persona o se renovó la sesión, estas cookies son de la
     // anterior: no se guardan. Se suman a las guardadas ahora, que pueden tener las de otro pedido a la vez.
-    if (res.setCookies.length && this.store.sesion?.() === sesion) {
+    if (res.setCookies.length) {
       this.cookie = this.store.load();
       const next = mergeCookies(this.cookie ?? '', res.setCookies);
-      if (next !== this.cookie) {
+      if (next !== this.cookie && this.store.sesion?.() === sesion) {
         this.cookie = next;
         this.store.save(next);
       }

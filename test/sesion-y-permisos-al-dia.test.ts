@@ -11,21 +11,21 @@ const amb = vi.hoisted(() => {
   process.env.UADE_MCP_AVISO_VERSION = '0';
   fs.mkdirSync(path.join(home, 'browser-profile', 'Default'), { recursive: true }); // como si ya hubiera iniciado sesión
   process.env.UADE_MCP_BROWSER = process.execPath; // existe, pero nunca se ejecuta: playwright está simulado
-  return { home, llavero: new Map<string, string>(), navegador: null as unknown };
+  return { home, llavero: new Map<string, string>(), navegador: null as unknown, alAbrir: () => {}, trasLeer: null as null | (() => void) };
 });
 vi.mock('@napi-rs/keyring', () => ({
   Entry: class {
     k: string;
     constructor(s: string, c: string) { this.k = `${s}/${c}`; }
-    getPassword() { return amb.llavero.get(this.k) ?? null; }
+    getPassword() { const v = amb.llavero.get(this.k) ?? null; amb.trasLeer?.(); return v; }
     setPassword(v: string) { amb.llavero.set(this.k, v); }
     deletePassword() { return amb.llavero.delete(this.k); }
   },
 }));
-vi.mock('playwright-core', () => ({ chromium: { launchPersistentContext: async () => amb.navegador } }));
+vi.mock('playwright-core', () => ({ chromium: { launchPersistentContext: async () => { amb.alAbrir(); return amb.navegador; } } }));
 const sesion = (cookie: string) => amb.llavero.set('uade-mcp/webcampus', JSON.stringify({ cookie, savedAt: '2030-01-01T00:00:00.000Z' }));
 const guardada = () => { const s = amb.llavero.get('uade-mcp/webcampus'); return s ? (JSON.parse(s) as { cookie: string }).cookie : null; };
-beforeEach(() => { amb.llavero.clear(); vi.spyOn(console, 'log').mockImplementation(() => {}); });
+beforeEach(() => { amb.llavero.clear(); amb.alAbrir = () => {}; amb.trasLeer = null; vi.spyOn(console, 'log').mockImplementation(() => {}); });
 afterEach(() => { vi.resetModules(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe('una respuesta que llega tarde', () => {
@@ -65,6 +65,26 @@ describe('una respuesta que llega tarde', () => {
       await pedidos[i];
     }
     expect(guardada()).toBe('sesion=A; x=1; y=2');
+  });
+  // Otro programa puede cambiar la sesión entre dos lecturas del llavero, en cualquier punto del pedido.
+  it('en ningún momento se mezclan las cookies de dos sesiones', async () => {
+    const { WebCampusClient } = await import('../src/sources/webcampus/client.js');
+    for (let n = 1; n <= 8; n++) {
+      sesion('sesion=A');
+      const enviadas: string[] = [];
+      vi.stubGlobal('fetch', async (_u: URL, i: RequestInit) => {
+        const c = new Headers(i.headers).get('cookie')!;
+        enviadas.push(c);
+        return new Response('ok', { headers: { 'set-cookie': `de=${c.at(-1)}; path=/` } });
+      });
+      const cliente = new WebCampusClient();
+      let lecturas = 0;
+      amb.trasLeer = () => { if (++lecturas === n) sesion('sesion=B'); };
+      await cliente.get('/a.aspx');
+      amb.trasLeer = null;
+      expect(enviadas).toHaveLength(1);
+      expect(['sesion=A; de=A', 'sesion=B', 'sesion=B; de=B']).toContain(guardada());
+    }
   });
   it('PIA, que arranca sin cookies y las tiene solo en memoria, las sigue guardando', async () => {
     const { memoryStore, SessionClient } = await import('../src/net/session.js');
@@ -106,6 +126,18 @@ describe('logout mientras la sesión se renueva sola', () => {
     sesion('sesion=vencida');
     const r = await renovar((s) => { if (s === 'webcampus') amb.llavero.clear(); }, true);
     expect([r.ok, [...amb.llavero.keys()]]).toEqual([false, []]);
+  });
+  it('ni si llega mientras el navegador está arrancando', async () => {
+    sesion('sesion=vencida');
+    amb.alAbrir = () => { amb.llavero.clear(); };
+    const r = await renovar(() => {});
+    expect([r.ok, [...amb.llavero.keys()]]).toEqual([false, []]);
+  });
+  it('una sesión nueva guardada mientras el navegador arranca también queda', async () => {
+    sesion('sesion=vencida');
+    amb.alAbrir = () => { sesion('sesion=B'); };
+    await renovar(() => {});
+    expect(guardada()).toBe('sesion=B');
   });
   // El logout también borra el perfil del navegador: eso lo delata cuando no había sesión que borrar.
   it.each([false, true])('ni si al empezar no había ninguna guardada (con ventana: %s)', async (interactivo) => {
