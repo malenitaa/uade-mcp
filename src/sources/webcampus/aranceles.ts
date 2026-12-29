@@ -70,14 +70,17 @@ export function parseAranceles(texto: string, minimoCarreras = MIN_CARRERAS_ARAN
   // Con más o menos de tres no se sabe cuál es cuál: mejor ningún monto que uno en el lugar de otro.
   for (const [campus, n] of Object.entries(cuantas)) if (n && n !== CAMPOS.length) throw cambioDeFormato(`${n} tablas de ${campus} en vez de ${CAMPOS.length}`);
 
+  // Por campus y código: el mismo código en los dos campus son dos carreras, con montos distintos.
   const porCodigo = new Map<string, ArancelCarrera>();
   for (const m of t.matchAll(FILA)) {
     const [, codigo, nombre, a, b, c] = m as unknown as [string, string, string, string, string, string];
     if (/Cod\.|Facultad|Carreras|Turnos|Valor|Asignaturas/.test(nombre)) continue; // encabezados y notas pegados
     const tabla = tablas.filter((x) => x.pos < m.index!).at(-1);
     if (!tabla?.campo) continue;
+    // Una carrera de Costa fuera de sus tablas: no se reconoció el encabezado y los montos irían a otro lugar.
+    if (tabla.campus !== 'Costa Argentina' && /^P|\(Costa Argentina\)/.test(`${codigo} ${nombre}`)) throw cambioDeFormato(`${codigo} es de Costa Argentina y no está en sus tablas`);
     const valores: PorTurno = { manana: num(a), tarde: num(b), noche: num(c) };
-    let fila = porCodigo.get(codigo);
+    let fila = porCodigo.get(`${tabla.campus} ${codigo}`);
     if (!fila) {
       fila = {
         codigo,
@@ -88,11 +91,11 @@ export function parseAranceles(texto: string, minimoCarreras = MIN_CARRERAS_ARAN
         cuotaMensual5Materias: null,
         cuotaMensualPorMateria: null,
       };
-      porCodigo.set(codigo, fila);
+      porCodigo.set(`${tabla.campus} ${codigo}`, fila);
     }
     fila[tabla.campo] ??= valores; // una segunda fila en la misma tabla es otra variante del plan
   }
-  const carreras = [...porCodigo.values()].filter((f) => CAMPOS.filter((c) => f[c]).length >= 2);
+  const carreras = [...porCodigo.values()];
   if (carreras.length < minimoCarreras) {
     throw cambioDeFormato(`${carreras.length} carreras legibles`);
   }
@@ -144,8 +147,13 @@ export function versionOnline(a: Aranceles, c: ArancelCarrera): CarreraOnline | 
   return a.online.find((o) => nombre(o.carrera) === nombre(c.carrera));
 }
 
-export function buscarCarrera(a: Aranceles, consulta: string, maximo = 5): ArancelCarrera[] {
-  const costa = /costa|pinamar/i.test(consulta);
+// Los montos que el PDF no trae para esa carrera: sin fila en esa tabla, o con guiones en los tres turnos.
+export function montosFaltantes(c: ArancelCarrera): string[] {
+  const nombres = { matriculaCuatrimestral: 'matrícula cuatrimestral', cuotaMensual5Materias: 'cuota mensual por 5 materias', cuotaMensualPorMateria: 'cuota mensual por materia' };
+  return CAMPOS.filter((k) => Object.values(c[k] ?? {}).every((v) => v === null)).map((k) => nombres[k]);
+}
+
+export function buscarCarrera(a: Aranceles, consulta: string, maximo = 5, costa = /costa|pinamar/i.test(consulta)): ArancelCarrera[] {
   return a.carreras
     .map((c) => ({ c, p: coincidencia(consulta, c.carrera) }))
     .filter(({ c, p }) => p >= 0.6 && (costa || c.campus === 'Buenos Aires'))

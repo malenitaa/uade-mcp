@@ -3,7 +3,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import type { Permission } from '../auth/permissions.js';
 import { cache, TTL } from '../cache/cache.js';
-import { buscarCarrera, buscarOnline, parseAranceles, versionOnline } from '../sources/webcampus/aranceles.js';
+import { buscarCarrera, buscarOnline, montosFaltantes, parseAranceles, versionOnline } from '../sources/webcampus/aranceles.js';
 import { WebCampus } from '../sources/webcampus/index.js';
 import { fragmentos } from '../sources/docs/fragmentos.js';
 import { falloGuia, recortarSeccion, SECCIONES, Secciones, type Seccion, type TextoSeccion } from '../sources/webcampus/secciones.js';
@@ -47,7 +47,10 @@ export function registerSeccionesTools(server: McpServer, granted: ReadonlySet<P
         const encontradas = pideOnline ? [] : buscarCarrera(a, consulta);
         // Sin presencial que mostrar, las filas online parecidas (candidatas); con presencial, solo su versión online.
         const online = encontradas.length ? encontradas.flatMap((c) => versionOnline(a, c) ?? []) : buscarOnline(a, consulta);
-        if (!encontradas.length && !online.length && !pideOnline) throw new ErrorDeUso(`No encontré "${consulta}" en la tabla de aranceles (${a.carreras.length} carreras).`);
+        if (!encontradas.length && !online.length && !pideOnline) {
+          const enCosta = buscarCarrera(a, consulta, 5, true).map((c) => `${c.codigo} ${c.carrera}`).join('; ');
+          throw new ErrorDeUso(`No encontré "${consulta}" en la tabla de aranceles (${a.carreras.length} carreras)${enCosta ? ` de Buenos Aires. En Costa Argentina está: ${enCosta}. Para ver esos montos, sumá "costa" en degree` : ''}.`);
+        }
         const filas = online.map((o) => `${o.codigo} ${o.carrera}`).join('; ');
         const dondeVerlo = 'Está en el PDF oficial: webcampus_section con section aranceles_pdf y query "online".';
         const arancelOnline = !encontradas.length
@@ -56,7 +59,7 @@ export function registerSeccionesTools(server: McpServer, granted: ReadonlySet<P
             ? `Los montos de acá son de la versión presencial. La versión online (${filas}) tiene otro arancel, que esta tabla no trae. ${dondeVerlo}`
             : undefined;
         const faltan = encontradas.flatMap((c) => {
-          const nombres = [!c.matriculaCuatrimestral && 'matrícula cuatrimestral', !c.cuotaMensual5Materias && 'cuota mensual por 5 materias', !c.cuotaMensualPorMateria && 'cuota mensual por materia'].filter(Boolean);
+          const nombres = montosFaltantes(c);
           return nombres.length ? `${c.codigo} ${c.carrera}: ${nombres.join(' y ')}` : [];
         });
         const montosQueFaltan = faltan.length ? `No encontré en el PDF estos montos: ${faltan.join('; ')}. No los calcules a partir de los otros. El PDF oficial se lee con webcampus_section, section aranceles_pdf.` : undefined;

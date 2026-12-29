@@ -7,7 +7,7 @@ import { Inscripciones } from '../sources/inscripciones/index.js';
 import { WebCampus } from '../sources/webcampus/index.js';
 import { recordatorios, recordatoriosIcs } from '../sources/webcampus/recordatorios.js';
 import { PageChangedError } from '../sources/webcampus/parse.js';
-import { MIN_CARRERAS_ARANCEL, parseAranceles } from '../sources/webcampus/aranceles.js';
+import { MIN_CARRERAS_ARANCEL, montosFaltantes, parseAranceles } from '../sources/webcampus/aranceles.js';
 import { SECCIONES, Secciones, TEXTO_DOCUMENTO_PESADO, type Seccion } from '../sources/webcampus/secciones.js';
 import { comando } from '../comando.js';
 import { loginCommand, SessionExpiredError } from '../net/session.js';
@@ -174,7 +174,7 @@ export async function doctor(opciones: { json?: boolean } = {}): Promise<void> {
   });
   await push('tabla de aranceles (PDF)', ['uade_tuition'], async () => {
     const a = parseAranceles((await sec.textoCompleto('aranceles_pdf')).texto);
-    const completas = a.carreras.filter((c) => c.cuotaMensualPorMateria).length;
+    const completas = a.carreras.filter((c) => !montosFaltantes(c).length).length;
     if (a.carreras.length < MIN_CARRERAS_ARANCEL || !a.vigenciaDesde) return ['error', `el PDF cambió de formato: ${a.carreras.length} carreras, vigencia ${a.vigenciaDesde ?? 'no encontrada'}`];
     return ['ok', `${a.carreras.length} carreras (${completas} con los tres valores), vigente desde ${a.vigenciaDesde}`];
   });

@@ -1,6 +1,6 @@
 // Tabla de aranceles: filas por código (tres tablas en orden), facultad, vigencia y búsqueda por carrera.
 import { describe, expect, it, vi } from 'vitest';
-import { buscarCarrera, coincidencia, parseAranceles } from '../src/sources/webcampus/aranceles.js';
+import { buscarCarrera, coincidencia, montosFaltantes, parseAranceles } from '../src/sources/webcampus/aranceles.js';
 import { registerSeccionesTools } from '../src/tools/secciones.js';
 
 // La copia local, en memoria y a la vista: la clave importa (lo guardado antes traía montos corridos).
@@ -116,15 +116,39 @@ describe('cada monto sale de su tabla (#99)', () => {
     const dos = pdf([`${COMPLETA} ${M.matriculaCuatrimestral}`, `${COMPLETA} ${M.cuotaMensual5Materias}`, '']).replace(/Cod\. Facultad(?!.*Cod\. Facultad)/, '');
     expect(() => parseAranceles(dos, 0)).toThrow('cambió de formato');
   });
+
+  it.each(['P131 Lic. en Gestión Ficticia', '741 Lic. en Gestión Ficticia (Costa Argentina)'])('si cambia solo el encabezado de Costa, avisa y no pierde esas carreras en silencio (%s)', (carrera) => {
+    const filas = (c: string) => CAMPOS.map((k) => `${c} ${M[k]}`) as [string, string, string];
+    const t = pdf(filas(COMPLETA), filas(carrera)).replaceAll('Cod.Carr. Campus', 'Cod. Carr. Campus');
+    expect(() => parseAranceles(t, 0)).toThrow('cambió de formato');
+  });
+
+  it('el mismo código en los dos campus son dos carreras: al que le falta un monto no se le pone el del otro', () => {
+    const f = (m: string) => `741 Lic. en Gestión Ficticia ${m}`;
+    const a = parseAranceles(pdf([f(M.matriculaCuatrimestral), COMPLETA, f(M.cuotaMensualPorMateria)], [f(M.matriculaCuatrimestral), f(M.cuotaMensual5Materias), f(M.cuotaMensualPorMateria)]), 0);
+    expect(a.carreras.filter((c) => c.codigo === '741').map((c) => [c.campus, c.cuotaMensual5Materias])).toEqual([['Buenos Aires', null], ['Costa Argentina', LEIDO.cuotaMensual5Materias]]);
+  });
+
+  it('una carrera que está en una sola tabla sale con ese monto', () => {
+    const a = parseAranceles(pdf([`73 Lic. en Comunicación Ficticia ${M.matriculaCuatrimestral}`, `${COMPLETA} ${M.cuotaMensual5Materias}`, `${COMPLETA} ${M.cuotaMensualPorMateria}`]), 0);
+    expect(a.carreras.find((c) => c.codigo === '73')).toMatchObject({ matriculaCuatrimestral: LEIDO.matriculaCuatrimestral, cuotaMensual5Materias: null });
+  });
+
+  it('una fila con guiones en los tres turnos cuenta como monto que falta; con uno solo, no', () => {
+    const con = (m: string) => montosFaltantes(parseAranceles(pdf([`${COMPLETA} ${M.matriculaCuatrimestral}`, `${COMPLETA} ${m}`, `${COMPLETA} ${M.cuotaMensualPorMateria}`]), 0).carreras[0]!);
+    expect(con('---- ---- ----')).toEqual(['cuota mensual por 5 materias']);
+    expect(con('---- 600.000 ----')).toEqual([]);
+  });
 });
 
 describe('uade_tuition con una fila que falta', () => {
-  async function tuition(texto: string, degree: string) {
+  async function responde(texto: string, degree: string) {
     let h!: (a: Record<string, unknown>) => Promise<{ content: { text: string }[] }>;
     const fake = { registerTool: (n: string, _c: unknown, cb: typeof h) => { if (n === 'uade_tuition') h = cb; } };
     registerSeccionesTools(fake as never, new Set(['webcampus.leer']) as never, { textoCompleto: async () => ({ fuente: 'x', texto }) } as never);
-    return JSON.parse((await h({ degree })).content[0]!.text);
+    return (await h({ degree })).content[0]!.text;
   }
+  const tuition = async (texto: string, degree: string) => JSON.parse(await responde(texto, degree));
   // El mínimo de carreras que exige el parser, para que la tool no lo tome por un cambio de formato.
   const letra = (i: number) => String.fromCharCode(97 + (i % 26)).repeat(3) + String.fromCharCode(97 + Math.floor(i / 26)).repeat(3);
   const relleno = (m: string) => Array.from({ length: 40 }, (_, i) => `${200 + i} Lic. en Relleno ${letra(i)} ${m}`).join(' ');
@@ -136,6 +160,14 @@ describe('uade_tuition con una fila que falta', () => {
     expect(r.carreras[0]).not.toHaveProperty('cuotaMensual5Materias');
     expect(r.montosQueFaltan).toMatch(/73 Lic\. en Comunicación Ficticia: cuota mensual por 5 materias/);
     expect(r.montosQueFaltan).toMatch(/webcampus_section.*aranceles_pdf/);
+  });
+  it('si la carrera está solo en Costa, lo dice y explica cómo pedirla', async () => {
+    copia.clear();
+    const costa = CAMPOS.map((c) => `741 Lic. en Gastronomía Ficticia ${M[c]}`) as [string, string, string];
+    const t = `${texto} ${pdf(['', '', ''], costa).slice(pdf(['', '', '']).length + 1)}`;
+    expect(await responde(t, 'gastronomía ficticia')).toMatch(/Costa Argentina.*741 Lic\. en Gastronomía Ficticia.*"costa"/);
+    copia.clear();
+    expect((await tuition(t, 'gastronomía ficticia costa')).carreras[0]).toMatchObject({ codigo: '741', campus: 'Costa Argentina' });
   });
   it('una carrera completa sale sin ese aviso', async () => {
     copia.clear();
