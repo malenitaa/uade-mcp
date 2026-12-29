@@ -10,9 +10,17 @@ export function loginCommand(entry?: string): string {
   return comando('login', entry);
 }
 
+// true mientras el MCP tiene abierta (o por abrir) la ventana donde la persona inicia sesión. Puede tardar
+// hasta 10 minutos: una consulta no la espera, contesta que hay que terminar ahí. La marca src/auth/login.ts.
+let ventanaDeLogin = false;
+export function marcarVentanaDeLogin(abierta: boolean): void {
+  ventanaDeLogin = abierta;
+}
+
 export class SessionExpiredError extends Error {
   constructor(sitio: string) {
     super(
+      ventanaDeLogin ? `No hay sesión de ${sitio} o venció. La ventana de inicio de sesión está abierta: que la persona termine ahí y después volvé a preguntar.` :
       `No hay sesión de ${sitio} o venció. Llamá la tool uade_login (abre una ventana donde la persona inicia sesión con su cuenta de UADE; ` +
         `o, en una terminal: ${loginCommand()}).`,
     );
@@ -81,7 +89,7 @@ export function olvidarRenovacionFallida(): void {
 
 // Para sitios que no avisan la sesión vencida con un redirect (Inscripciones responde 500).
 export async function renovarSesion(): Promise<boolean> {
-  if (!renovador || (falloEn !== null && Date.now() - falloEn < RECUERDO_MS)) return false;
+  if (!renovador || ventanaDeLogin || (falloEn !== null && Date.now() - falloEn < RECUERDO_MS)) return false;
   const ok = await renovador().catch(() => false);
   falloEn = ok ? null : Date.now();
   return ok;
