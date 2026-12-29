@@ -11,7 +11,7 @@ const amb = vi.hoisted(() => {
   process.env.UADE_MCP_HOME = home;
   process.env.UADE_MCP_BROWSER = process.execPath; // existe, pero nunca se ejecuta: playwright está simulado
   process.env.UADE_MCP_AVISO_VERSION = '0';
-  return { home, llavero: new Map<string, string>(), lanzados: [] as Lanzado[] };
+  return { home, llavero: new Map<string, string>(), lanzados: [] as Lanzado[], arranque: null as null | Promise<void> };
 });
 // Cada navegador que se abre: si es con ventana y cómo hacer que falle la espera (la persona no entró).
 interface Lanzado { conVentana: boolean; rendirse: () => void }
@@ -29,11 +29,12 @@ vi.mock('playwright-core', () => ({ chromium: { launchPersistentContext: async (
   const espera = new Promise<never>((_res, rej) => { rendirse = () => rej(new Error('pasó el tiempo')); });
   espera.catch(() => {});
   amb.lanzados.push({ conVentana: !op.headless, rendirse });
+  await amb.arranque;
   const page = { goto: async () => {}, bringToFront: async () => {}, click: async () => {}, waitForURL: () => espera, url: () => 'https://login.microsoftonline.com/' };
   return { pages: () => [page], close: async () => {} };
 } } }));
 
-beforeEach(() => { amb.lanzados.length = 0; mkdirSync(join(amb.home, 'browser-profile', 'Default'), { recursive: true }); });
+beforeEach(() => { amb.lanzados.length = 0; amb.arranque = null; mkdirSync(join(amb.home, 'browser-profile', 'Default'), { recursive: true }); });
 afterEach(() => { vi.resetModules(); vi.unstubAllGlobals(); });
 
 async function abrir() {
@@ -72,6 +73,40 @@ describe('con la ventana de inicio de sesión abierta', () => {
     amb.lanzados[1]!.rendirse();
     expect(await r).toContain('uade_login');
   });
+  it('mientras el navegador arranca no dice que ya está abierta', async () => {
+    const { iniciarSesion, consultar } = await abrir();
+    let arrancar!: () => void;
+    amb.arranque = new Promise((r) => { arrancar = r; });
+    const login = iniciarSesion({ interactivo: true });
+    await lanzados(1);
+    const antes = await enseguida(consultar());
+    expect(antes).toMatch(/Se está abriendo la ventana.*volvé a preguntar/);
+    expect(antes).not.toContain('está abierta');
+    arrancar();
+    await login.abierta;
+    expect(await enseguida(consultar())).toContain('está abierta');
+    amb.lanzados[0]!.rendirse();
+    await login;
+  });
+  it('un reintento que vence con la ventana abierta tampoco cuenta como renovación fallida', async () => {
+    const { iniciarSesion } = await abrir();
+    const { setRenovador } = await import('../src/net/session.js');
+    const { WebCampusClient } = await import('../src/sources/webcampus/client.js');
+    const cliente = () => new WebCampusClient({ load: () => 'a=1', save: () => {} });
+    const renovar = vi.fn(async () => true);
+    setRenovador(renovar);
+    let pedidos = 0;
+    let login: ReturnType<typeof iniciarSesion> | undefined;
+    vi.stubGlobal('fetch', async () => {
+      if (++pedidos === 2) { login = iniciarSesion({ interactivo: true }); await login.abierta; }
+      return new Response('x', { status: 401 });
+    });
+    await expect(cliente().get('/a.aspx')).rejects.toThrow('está abierta');
+    amb.lanzados[0]!.rendirse();
+    await login;
+    await expect(cliente().get('/a.aspx')).rejects.toThrow('uade_login');
+    expect(renovar).toHaveBeenCalledTimes(2);
+  });
   it('pedir la ventana otra vez no abre una segunda', async () => {
     const { iniciarSesion } = await abrir();
     const a = iniciarSesion({ interactivo: true });
@@ -98,6 +133,20 @@ describe('durante una renovación sin ventana', () => {
     await lanzados(2);
     await vi.waitFor(() => expect(abierta).toBe(true));
     expect(amb.lanzados[1]!.conVentana).toBe(true);
+    amb.lanzados[1]!.rendirse();
+    await login;
+  });
+  it('si mientras tanto se pide la ventana, la consulta que esperaba no manda a abrir otra', async () => {
+    const { iniciarSesion, consultar } = await abrir();
+    const r = consultar();
+    await lanzados(1);
+    const login = iniciarSesion({ interactivo: true });
+    expect(await enseguida(consultar())).toMatch(/Se está abriendo la ventana/); // todavía espera a la renovación
+    amb.lanzados[0]!.rendirse();
+    const m = await r;
+    expect(m).toMatch(/ventana de inicio de sesión/);
+    expect(m).not.toContain('No hay sesión de WebCampus o venció. Llamá la tool uade_login');
+    await lanzados(2);
     amb.lanzados[1]!.rendirse();
     await login;
   });

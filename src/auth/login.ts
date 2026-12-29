@@ -85,16 +85,16 @@ export interface Inicio extends Promise<Resultado> {
 let enCurso: { inicio: Inicio; interactivo: boolean } | null = null;
 
 export function iniciarSesion(op: Opciones): Inicio {
-  if (enCurso?.interactivo && !op.interactivo) return Promise.resolve({ ok: false, guardadas: [], motivo: 'la ventana de inicio de sesión está abierta: hay que terminar ahí' });
+  if (enCurso?.interactivo && !op.interactivo) return Promise.resolve({ ok: false, guardadas: [], motivo: 'hay un inicio de sesión con ventana en curso: hay que terminar ahí' });
   if (enCurso && enCurso.interactivo === op.interactivo) return enCurso.inicio;
   let avisarAbierta!: () => void;
-  const abierta = new Promise<void>((res) => { avisarAbierta = res; });
+  const abierta = new Promise<void>((res) => { avisarAbierta = () => { marcarVentanaDeLogin('abierta'); res(); }; }); // solo se llama con ventana
   const antes = enCurso?.inicio.catch(() => {});
-  if (op.interactivo) marcarVentanaDeLogin(true);
+  if (op.interactivo) marcarVentanaDeLogin('abriendo');
   const intento = antes ? antes.then(() => correr(op, avisarAbierta)) : correr(op, avisarAbierta);
   const fin = intento.then((r) => { if (r.ok) olvidarRenovacionFallida(); return r; }).finally(() => {
     if (enCurso === este) enCurso = null;
-    if (op.interactivo) marcarVentanaDeLogin(false);
+    if (op.interactivo) marcarVentanaDeLogin('cerrada');
   });
   const este = { inicio: Object.assign(fin, { abierta }), interactivo: op.interactivo };
   enCurso = este;
