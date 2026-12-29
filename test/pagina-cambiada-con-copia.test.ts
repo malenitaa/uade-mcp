@@ -133,10 +133,21 @@ describe('cuando la consulta termina en error', () => {
     const { reportes } = await consulta((leer) => Promise.all([leer(), Promise.reject(new Error('otra cosa'))]));
     expect(reportes.sort()).toEqual(['Error', 'PageChangedError']);
   });
-  it.each(['null', '"texto"', '3', '{roto'])('con reportes.json dañado (%s) el reporte sale y no rompe nada', async (contenido) => {
+  it.each(['null', '"texto"', '3', '[]', '{roto'])('con reportes.json dañado (%s) el reporte sale, una sola vez, y no rompe nada', async (contenido) => {
     writeFileSync(join(process.env.UADE_MCP_HOME!, 'reportes.json'), contenido);
     const { reportarError } = await import('../src/report/errores.js');
-    await expect(reportarError(new Error('x'), new Set(['reportes.errores']) as never, { tool: 't', enviar: async () => {} })).resolves.toMatchObject({ tool: 't' });
+    const reportar = () => reportarError(new Error('x'), new Set(['reportes.errores']) as never, { tool: 't', enviar: async () => {} });
+    expect(await reportar()).toMatchObject({ tool: 't' });
+    expect(await reportar()).toBeNull(); // sigue siendo uno por día
+  });
+});
+
+describe('qué lleva el reporte', () => {
+  it('de una respuesta con formato inválido va el tipo de error, sin el mensaje', async () => {
+    const { armarReporte } = await import('../src/report/errores.js');
+    let err!: Error;
+    try { JSON.parse('["Ficticia", X]'); } catch (e) { err = e as Error; }
+    expect(armarReporte(err, 't')).toMatchObject({ tipo: 'SyntaxError', detalle: '' });
   });
 });
 
