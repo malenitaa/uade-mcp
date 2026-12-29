@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { comando } from '../comando.js';
+import { ErrorDeUso } from '../error-de-uso.js';
 
 export const PERMISSIONS = {
   'webcampus.leer': 'Leer notas, asistencia, historial, cuenta corriente y novedades de WebCampus.',
@@ -47,6 +48,17 @@ export async function loadGranted(): Promise<ReadonlySet<Permission>> {
   // Una config inválida no habilita nada extra: se falla cerrado.
   const parsed = ConfigSchema.parse(JSON.parse(raw));
   return new Set(parsed.permisos ?? DEFAULT_GRANTED);
+}
+
+// Con el MCP abierto, lo que se revocó en la terminal deja de valer en la consulta siguiente. Lo que se
+// habilitó, no: para eso hay que reiniciarlo, también si es uno revocado hace un rato (por eso sale de
+// `vigentes`, y así tampoco vuelve si se borra la config). Si la config no se puede leer no queda ninguno (se falla
+// cerrado) y la consulta lo dice.
+export async function quitarRevocados(granted: Set<Permission>, vigentes: Set<Permission>): Promise<void> {
+  const ahora = await loadGranted().catch(() => null);
+  granted.clear();
+  if (!ahora) throw new ErrorDeUso(`No pude leer tus permisos en ${join(configDir(), 'config.json')}: puede estar mal escrito. Hasta que se arregle no uso ninguno.`);
+  for (const p of vigentes) if (ahora.has(p)) granted.add(p); else vigentes.delete(p);
 }
 
 export class PermissionError extends Error {

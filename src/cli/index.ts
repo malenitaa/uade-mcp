@@ -128,7 +128,7 @@ export async function runCli(args: string[]): Promise<void> {
       const granted = new Set(await loadGranted());
       granted.delete(p);
       await writeGranted(granted);
-      console.log(`Revocado ${p}.`);
+      console.log(`Revocado ${p}. Si el MCP está abierto, vale desde la próxima consulta.`);
       return;
     }
 
