@@ -18,7 +18,18 @@ export interface ExamenPrevio {
   docentes: string[];
 }
 
-const clean = (v: unknown): string => String(v ?? '').replace(/\s+/g, ' ').trim();
+// Una celda de Excel como texto. La librería da las fechas en UTC: se leen en UTC para que la zona horaria
+// de la compu no las corra de día. Una celda que es solo una hora viene como el 30/12/1899.
+export function textoDeCelda(v: unknown): string {
+  if (!(v instanceof Date) || isNaN(v.getTime())) return String(v ?? '');
+  const iso = new Date(Math.round(v.getTime() / 60_000) * 60_000).toISOString();
+  const hora = iso.slice(11, 16);
+  if (v.getTime() < Date.UTC(1899, 11, 31)) return hora;
+  const dia = iso.slice(0, 10).split('-').reverse().join('/');
+  return hora === '00:00' ? dia : `${dia} ${hora}`;
+}
+
+const clean = (v: unknown): string => textoDeCelda(v).replace(/\s+/g, ' ').trim();
 const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase();
 
 // Links a novedades (para buscar la de exámenes previos).

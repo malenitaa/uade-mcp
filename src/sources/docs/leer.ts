@@ -5,7 +5,7 @@ import { Unzip, UnzipInflate } from 'fflate';
 import WordExtractor from 'word-extractor';
 import { read as leerXls, utils as xlsUtils, type WorkSheet } from 'xlsx';
 import { leerPdf } from '../calendario/index.js';
-import { hojasDeXlsx, MAX_DESCOMPRIMIDO } from '../webcampus/previos.js';
+import { hojasDeXlsx, MAX_DESCOMPRIMIDO, textoDeCelda } from '../webcampus/previos.js';
 import { ErrorDeUso } from '../../error-de-uso.js';
 import { textoOImagenes, type PdfLegible } from './legible.js';
 import { aBase64 } from './pdf-imagenes.js';
@@ -116,7 +116,7 @@ function textoDeHojas(hojas: Iterable<{ nombre: string; filas: Iterable<Iterable
     for (const fila of filas) {
       let sep = '\n';
       for (const celda of fila) {
-        const t = celda == null ? '' : String(celda).slice(0, MAX_TEXTO);
+        const t = textoDeCelda(celda).slice(0, MAX_TEXTO);
         if (t.trim()) conDatos = true;
         texto += sep + t;
         sep = '\t';

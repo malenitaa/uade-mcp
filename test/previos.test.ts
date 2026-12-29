@@ -27,6 +27,15 @@ describe('exámenes previos', () => {
     ]);
   });
 
+  it('la hora cargada como celda de hora y no como texto sale igual (#148)', async () => {
+    const t = (value: string) => ({ value });
+    const buf: Buffer = await (writeXlsxFile([
+      ['CÓDIGO', 'MATERIA', 'FECHA', 'HORA'].map(t),
+      [t('9.9.101'), t('MATERIA UNO'), { value: new Date(Date.UTC(2030, 10, 30)), type: Date, format: 'dd/mm/yyyy' }, { value: 18.5 / 24, type: Number, format: 'hh:mm' }],
+    ] as never) as unknown as { toBuffer(): Promise<Buffer> }).toBuffer();
+    expect((await parsePreviosXlsx(new Uint8Array(buf)))[0]).toMatchObject({ fecha: '2030-11-30', hora: '18:30' });
+  });
+
   it('filtra por código (con o sin prefijo V) o por nombre sin tildes', async () => {
     const ex = await parsePreviosXlsx(await excelFicticio());
     expect(ex.filter((e) => coincide(e, '9.9.102')).map((e) => e.clase)).toEqual(['20002']);
