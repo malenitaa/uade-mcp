@@ -123,6 +123,20 @@ describe('cada monto sale de su tabla (#99)', () => {
     expect(() => parseAranceles(t, 0)).toThrow('cambió de formato');
   });
 
+  it('si cambia solo el encabezado de Buenos Aires, tampoco responde con Costa sola', () => {
+    const filas = CAMPOS.map((k) => `${COMPLETA} ${M[k]}`) as [string, string, string];
+    const costa = CAMPOS.map((k) => `P131 Lic. en Gestión Ficticia ${M[k]}`) as [string, string, string];
+    const t = pdf(filas, costa).replaceAll('Cod.Carr. Facultad', 'Cod. Carr. Facultad');
+    expect(() => parseAranceles(t, 0)).toThrow('cambió de formato');
+  });
+
+  it('pedir una carrera con "costa" la encuentra aunque el nombre no diga la sede', () => {
+    const filas = (c: string) => CAMPOS.map((k) => `${c} ${M[k]}`) as [string, string, string];
+    const a = parseAranceles(pdf(filas('33 Lic. en Gastronomía'), filas('P33 Lic. en Gastronomía Internacional')), 0);
+    expect(buscarCarrera(a, 'gastronomía costa').map((c) => c.codigo)).toEqual(['P33']);
+    expect(buscarCarrera(a, 'gastronomía').map((c) => c.codigo)).toEqual(['33']);
+  });
+
   it('el mismo código en los dos campus son dos carreras: al que le falta un monto no se le pone el del otro', () => {
     const f = (m: string) => `741 Lic. en Gestión Ficticia ${m}`;
     const a = parseAranceles(pdf([f(M.matriculaCuatrimestral), COMPLETA, f(M.cuotaMensualPorMateria)], [f(M.matriculaCuatrimestral), f(M.cuotaMensual5Materias), f(M.cuotaMensualPorMateria)]), 0);

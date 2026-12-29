@@ -67,8 +67,9 @@ export function parseAranceles(texto: string, minimoCarreras = MIN_CARRERAS_ARAN
     const campus = m[1] ? 'Costa Argentina' : 'Buenos Aires';
     return { pos: m.index!, campus, campo: CAMPOS[cuantas[campus]++] } as const;
   });
-  // Con más o menos de tres no se sabe cuál es cuál: mejor ningún monto que uno en el lugar de otro.
-  for (const [campus, n] of Object.entries(cuantas)) if (n && n !== CAMPOS.length) throw cambioDeFormato(`${n} tablas de ${campus} en vez de ${CAMPOS.length}`);
+  // Con más o menos de tres no se sabe cuál es cuál: mejor ningún monto que uno en el lugar de otro. Las de
+  // Costa pueden no estar (si están y no se reconocen, se nota abajo, por sus filas); las de Buenos Aires, no.
+  for (const [campus, n] of Object.entries(cuantas)) if (n !== CAMPOS.length && (n || campus === 'Buenos Aires')) throw cambioDeFormato(`${n} tablas de ${campus} en vez de ${CAMPOS.length}`);
 
   // Por campus y código: el mismo código en los dos campus son dos carreras, con montos distintos.
   const porCodigo = new Map<string, ArancelCarrera>();
@@ -154,8 +155,14 @@ export function montosFaltantes(c: ArancelCarrera): string[] {
 }
 
 export function buscarCarrera(a: Aranceles, consulta: string, maximo = 5, costa = /costa|pinamar/i.test(consulta)): ArancelCarrera[] {
+  // Hay carreras de Costa que no lo dicen en el nombre: para esas, la sede no cuenta como palabra que falta.
+  const nombre = consulta.replace(/\b(costa|argentina|pinamar)\b/gi, ' ');
+  const puntaje = (c: ArancelCarrera) => {
+    const p = coincidencia(consulta, c.carrera);
+    return p < 0.6 && c.campus !== 'Buenos Aires' ? coincidencia(nombre, c.carrera) : p;
+  };
   return a.carreras
-    .map((c) => ({ c, p: coincidencia(consulta, c.carrera) }))
+    .map((c) => ({ c, p: puntaje(c) }))
     .filter(({ c, p }) => p >= 0.6 && (costa || c.campus === 'Buenos Aires'))
     .sort((x, y) => y.p - x.p || x.c.carrera.length - y.c.carrera.length)
     .slice(0, maximo)
