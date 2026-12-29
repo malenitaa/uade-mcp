@@ -11,7 +11,7 @@ import { existsSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium, type BrowserContext, type Page } from 'playwright-core';
 import { findBrowser } from '../net/browser.js';
-import { olvidarRenovacionFallida } from '../net/session.js';
+import { marcarVentanaDeLogin, olvidarRenovacionFallida } from '../net/session.js';
 import { INSCRIPCIONES, INSCRIPCIONES_ACCOUNT } from '../sources/inscripciones/index.js';
 import { SHAREPOINT, SHAREPOINT_ACCOUNT } from '../sources/sharepoint/index.js';
 import { SESSION_ACCOUNT, WEBCAMPUS } from '../sources/webcampus/client.js';
@@ -79,17 +79,26 @@ export interface Inicio extends Promise<Resultado> {
   abierta?: Promise<void>;
 }
 
-// Una sola renovación a la vez: si varias tools vencen juntas, comparten el mismo intento.
-let enCurso: Inicio | null = null;
+// Un solo intento a la vez: si varias tools vencen juntas, comparten la misma renovación. Con la ventana es
+// distinto, porque espera a la persona: una renovación no la espera, y pedir la ventana durante una
+// renovación aguarda a que termine (el perfil está en uso) y después la abre.
+let enCurso: { inicio: Inicio; interactivo: boolean } | null = null;
 
 export function iniciarSesion(op: Opciones): Inicio {
-  if (!enCurso) {
-    let avisarAbierta!: () => void;
-    const abierta = new Promise<void>((res) => { avisarAbierta = res; });
-    const fin = correr(op, avisarAbierta).then((r) => { if (r.ok) olvidarRenovacionFallida(); return r; }).finally(() => { enCurso = null; });
-    enCurso = Object.assign(fin, { abierta });
-  }
-  return enCurso;
+  if (enCurso?.interactivo && !op.interactivo) return Promise.resolve({ ok: false, guardadas: [], motivo: 'hay un inicio de sesión con ventana en curso: hay que terminar ahí' });
+  if (enCurso && enCurso.interactivo === op.interactivo) return enCurso.inicio;
+  let avisarAbierta!: () => void;
+  const abierta = new Promise<void>((res) => { avisarAbierta = () => { marcarVentanaDeLogin('abierta'); res(); }; }); // solo se llama con ventana
+  const antes = enCurso?.inicio.catch(() => {});
+  if (op.interactivo) marcarVentanaDeLogin('abriendo');
+  const intento = antes ? antes.then(() => correr(op, avisarAbierta)) : correr(op, avisarAbierta);
+  const fin = intento.then((r) => { if (r.ok) olvidarRenovacionFallida(); return r; }).finally(() => {
+    if (enCurso === este) enCurso = null;
+    if (op.interactivo) marcarVentanaDeLogin('cerrada');
+  });
+  const este = { inicio: Object.assign(fin, { abierta }), interactivo: op.interactivo };
+  enCurso = este;
+  return este.inicio;
 }
 
 // Ventana visible que el MCP dejó abierta para la persona (uade_open_enrollment_site). Mientras

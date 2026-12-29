@@ -10,9 +10,19 @@ export function loginCommand(entry?: string): string {
   return comando('login', entry);
 }
 
+// La ventana donde la persona inicia sesión. Puede tardar hasta 10 minutos: una consulta no la espera,
+// contesta que hay que terminar ahí. La marca src/auth/login.ts.
+type VentanaDeLogin = 'cerrada' | 'abriendo' | 'abierta';
+let ventanaDeLogin: VentanaDeLogin = 'cerrada';
+export function marcarVentanaDeLogin(v: VentanaDeLogin): void {
+  ventanaDeLogin = v;
+}
+
 export class SessionExpiredError extends Error {
   constructor(sitio: string) {
     super(
+      ventanaDeLogin === 'abierta' ? `No hay sesión de ${sitio} o venció. La ventana de inicio de sesión está abierta: que la persona termine ahí y después volvé a preguntar.` :
+      ventanaDeLogin === 'abriendo' ? `No hay sesión de ${sitio} o venció. Se está abriendo la ventana de inicio de sesión: que la persona termine ahí y después volvé a preguntar. Si no aparece, llamá uade_login, que dice por qué.` :
       `No hay sesión de ${sitio} o venció. Llamá la tool uade_login (abre una ventana donde la persona inicia sesión con su cuenta de UADE; ` +
         `o, en una terminal: ${loginCommand()}).`,
     );
@@ -81,7 +91,7 @@ export function olvidarRenovacionFallida(): void {
 
 // Para sitios que no avisan la sesión vencida con un redirect (Inscripciones responde 500).
 export async function renovarSesion(): Promise<boolean> {
-  if (!renovador || (falloEn !== null && Date.now() - falloEn < RECUERDO_MS)) return false;
+  if (!renovador || ventanaDeLogin !== 'cerrada' || (falloEn !== null && Date.now() - falloEn < RECUERDO_MS)) return false;
   const ok = await renovador().catch(() => false);
   falloEn = ok ? null : Date.now();
   return ok;
@@ -128,8 +138,10 @@ export class SessionClient {
         return this.request(path, init, true);
       }
       // La renovación dijo que alcanzó y no alcanzó: se recuerda igual que una fallida.
-      if (err instanceof SessionExpiredError && reintento) falloEn = Date.now();
-      throw err;
+      // Con la ventana de login en curso no: todavía no se sabe cómo termina.
+      if (err instanceof SessionExpiredError && reintento && ventanaDeLogin === 'cerrada') falloEn = Date.now();
+      // De nuevo, porque mientras se esperaba la renovación pudo abrirse la ventana y el mensaje es otro.
+      throw err instanceof SessionExpiredError ? new SessionExpiredError(this.site.nombre) : err;
     }
   }
 
