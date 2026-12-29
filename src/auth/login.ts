@@ -188,8 +188,7 @@ async function correr(op: Opciones, avisarAbierta: () => void): Promise<Resultad
     if (!cookies.some((c) => c.name === '.ASPXAUTH' || c.name === 'sessionuade')) return { ok: false, guardadas, motivo: 'WebCampus no entregó la cookie de sesión' };
     const corte = cortar();
     if (corte) return corte;
-    saveSession(SESSION_ACCOUNT, cookies.map((c) => `${c.name}=${c.value}`).join('; '));
-    sesion = sesionActual(SESSION_ACCOUNT);
+    sesion = saveSession(SESSION_ACCOUNT, cookies.map((c) => `${c.name}=${c.value}`).join('; '));
     guardadas.push('WebCampus');
     log(`Sesión de WebCampus guardada (${cookies.length} cookies: ${cookies.map((c) => c.name).join(', ')}).`);
 
@@ -229,7 +228,7 @@ async function correr(op: Opciones, avisarAbierta: () => void): Promise<Resultad
     } catch {
       log('No se pudo abrir SharePoint (lo demás quedó guardado igual).');
     }
-    return { ok: true, guardadas };
+    return cortar() ?? { ok: true, guardadas };
   } finally {
     if (propia) await ctx.close().catch(() => {});
     else await page.close().catch(() => {});

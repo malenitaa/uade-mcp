@@ -44,13 +44,19 @@ function leer(account: string): StoredSession | null {
   }
 }
 
-export function saveSession(account: string, cookie: string): void {
+// Un inicio de sesión: es otra sesión, aunque hubiera una. Devuelve su número (ver `sesionActual`).
+export function saveSession(account: string, cookie: string): number {
+  guardar(account, cookie);
+  return anotar(account, cookie);
+}
+
+function guardar(account: string, cookie: string): void {
   entry(account).setPassword(JSON.stringify({ cookie, savedAt: new Date().toISOString() } satisfies StoredSession));
 }
 
 // Las cookies que el sitio agregó o cambió en la misma sesión.
 export function updateSession(account: string, cookie: string): void {
-  saveSession(account, cookie);
+  guardar(account, cookie);
   anotar(account, cookie, true);
 }
 

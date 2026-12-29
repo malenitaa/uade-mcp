@@ -11,21 +11,21 @@ const amb = vi.hoisted(() => {
   process.env.UADE_MCP_AVISO_VERSION = '0';
   fs.mkdirSync(path.join(home, 'browser-profile', 'Default'), { recursive: true }); // como si ya hubiera iniciado sesión
   process.env.UADE_MCP_BROWSER = process.execPath; // existe, pero nunca se ejecuta: playwright está simulado
-  return { home, llavero: new Map<string, string>(), navegador: null as unknown, alAbrir: () => {}, trasLeer: null as null | (() => void) };
+  return { home, llavero: new Map<string, string>(), navegador: null as unknown, alAbrir: () => {}, trasLeer: null as null | (() => void), trasGuardar: null as null | (() => void) };
 });
 vi.mock('@napi-rs/keyring', () => ({
   Entry: class {
     k: string;
     constructor(s: string, c: string) { this.k = `${s}/${c}`; }
     getPassword() { const v = amb.llavero.get(this.k) ?? null; amb.trasLeer?.(); return v; }
-    setPassword(v: string) { amb.llavero.set(this.k, v); }
+    setPassword(v: string) { amb.llavero.set(this.k, v); amb.trasGuardar?.(); }
     deletePassword() { return amb.llavero.delete(this.k); }
   },
 }));
 vi.mock('playwright-core', () => ({ chromium: { launchPersistentContext: async () => { amb.alAbrir(); return amb.navegador; } } }));
 const sesion = (cookie: string) => amb.llavero.set('uade-mcp/webcampus', JSON.stringify({ cookie, savedAt: '2030-01-01T00:00:00.000Z' }));
 const guardada = () => { const s = amb.llavero.get('uade-mcp/webcampus'); return s ? (JSON.parse(s) as { cookie: string }).cookie : null; };
-beforeEach(() => { amb.llavero.clear(); amb.alAbrir = () => {}; amb.trasLeer = null; vi.spyOn(console, 'log').mockImplementation(() => {}); });
+beforeEach(() => { amb.llavero.clear(); amb.alAbrir = () => {}; amb.trasLeer = null; amb.trasGuardar = null; vi.spyOn(console, 'log').mockImplementation(() => {}); });
 afterEach(() => { vi.resetModules(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe('una respuesta que llega tarde', () => {
@@ -66,10 +66,11 @@ describe('una respuesta que llega tarde', () => {
     }
     expect(guardada()).toBe('sesion=A; x=1; y=2');
   });
-  // Otro programa puede cambiar la sesión entre dos lecturas del llavero, en cualquier punto del pedido.
+  // Otro programa puede cambiar la sesión entre dos lecturas del llavero, en cualquier punto del pedido (son
+  // cuatro lecturas). Después de la última ya se guarda: es el instante sin cubrir que cuenta SECURITY.md.
   it('en ningún momento se mezclan las cookies de dos sesiones', async () => {
     const { WebCampusClient } = await import('../src/sources/webcampus/client.js');
-    for (let n = 1; n <= 8; n++) {
+    for (let n = 1; n <= 4; n++) {
       sesion('sesion=A');
       const enviadas: string[] = [];
       vi.stubGlobal('fetch', async (_u: URL, i: RequestInit) => {
@@ -82,8 +83,8 @@ describe('una respuesta que llega tarde', () => {
       amb.trasLeer = () => { if (++lecturas === n) sesion('sesion=B'); };
       await cliente.get('/a.aspx');
       amb.trasLeer = null;
-      expect(enviadas).toHaveLength(1);
-      expect(['sesion=A; de=A', 'sesion=B', 'sesion=B; de=B']).toContain(guardada());
+      expect([enviadas.length, lecturas]).toEqual([1, 4]);
+      expect(guardada()).toBe(n < 4 ? 'sesion=B' : 'sesion=A; de=A');
     }
   });
   it('PIA, que arranca sin cookies y las tiene solo en memoria, las sigue guardando', async () => {
@@ -100,7 +101,7 @@ describe('logout mientras la sesión se renueva sola', () => {
   async function renovar(alEntrar: (sitio: string) => void, interactivo = false) {
     let url = '';
     const page = {
-      goto: async (u: string) => { url = u.endsWith('/Login.aspx') ? u.replace('Login', 'HomeWC') : u; alEntrar(new URL(url).host.split('.')[0]!.replace('www', 'webcampus')); },
+      goto: async (u: string) => { alEntrar(new URL(u).host.split('.')[0]!.replace('www', 'webcampus')); url = u.endsWith('/Login.aspx') ? u.replace('Login', 'HomeWC') : u; },
       url: () => url, click: async () => {}, waitForLoadState: async () => {}, close: async () => {},
       waitForURL: async (ok: (u: URL) => boolean) => { if (!ok(new URL(url))) throw new Error('no llegó'); },
     };
@@ -158,6 +159,18 @@ describe('logout mientras la sesión se renueva sola', () => {
     await renovar((s) => { if (s === 'inscripciones') sesion('sesion=B'); });
     expect(guardada()).toBe('sesion=B');
     expect(amb.llavero.size).toBe(1);
+  });
+  it('ni aunque la cambie apenas se guardó WebCampus', async () => {
+    sesion('sesion=vencida');
+    amb.trasGuardar = () => { amb.trasGuardar = null; sesion('sesion=B'); };
+    await renovar(() => {});
+    expect(guardada()).toBe('sesion=B');
+    expect(amb.llavero.size).toBe(1);
+  });
+  it('si hay un logout y los otros sitios no abren, no dice que se renovó', async () => {
+    sesion('sesion=vencida');
+    const r = await renovar((s) => { if (s !== 'webcampus') { amb.llavero.clear(); throw new Error('no abre'); } });
+    expect(r.ok).toBe(false);
   });
   it('una cookie que guardó este mismo MCP no corta la renovación', async () => {
     sesion('sesion=vencida');
