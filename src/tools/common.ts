@@ -2,6 +2,7 @@
 import { requirePermission, type Permission } from '../auth/permissions.js';
 import { PageChangedError } from '../sources/webcampus/parse.js';
 import { avisoDeVersion } from '../aviso-version.js';
+import { erroresTapados } from '../report/contexto.js';
 import { reportarError, sinQuery } from '../report/errores.js';
 import { untrusted } from '../untrusted.js';
 
@@ -77,13 +78,15 @@ async function responder(
   permission: Permission,
   fn: () => Promise<unknown>,
 ): Promise<ToolResult> {
+  const tapados: Error[] = [];
   try {
     requirePermission(granted, permission);
-    const resultado = await fn();
+    const resultado = await erroresTapados.run(tapados, fn).finally(() => { for (const e of tapados) void reportarError(e, granted); });
     const imagenes = sacarImagenes(resultado);
     const data = compact(toArgentineDates(resultado));
     const content: ToolContent[] = [{ type: 'text', text: typeof data === 'string' ? data : JSON.stringify(data) }];
     for (const i of imagenes) content.push({ type: 'image', data: i.base64, mimeType: i.mimeType });
+    content.push(...textoActual(tapados));
     return { content };
   } catch (err) {
     // Modo degradado: si UADE cambió una página, se devuelve igual su texto plano, marcado como
@@ -104,6 +107,18 @@ async function responder(
     // Error messages are already in Spanish: they are meant to be relayed to the student as is.
     return { content: [{ type: 'text', text: sinQuery((err as Error).message) }], isError: true };
   }
+}
+
+// Lo de arriba salió de una copia guardada porque UADE cambió la página: va también lo que dice ahora, que
+// puede traer algo más nuevo (una deuda de ayer). Una vez por página, aunque se haya pedido varias veces.
+function textoActual(tapados: Error[]): ToolContent[] {
+  const paginas = new Map(tapados.flatMap((e) => (e instanceof PageChangedError && e.texto ? [[e.pagina, e.texto] as const] : [])));
+  return [...paginas].map(([pagina, texto]) => ({ type: 'text', text: JSON.stringify({
+    aviso: `Lo de "${pagina}" que va arriba sale de una copia guardada, porque UADE cambió esa página y el MCP todavía no la sabe leer. Acá va el texto de la página ahora, sin procesar: leelo con cuidado, fijate si trae algo más nuevo que la copia y decile al estudiante de dónde sale cada dato.`,
+    modoDegradado: true,
+    pagina,
+    textoSinEstructura: untrusted(pagina, texto),
+  }) }));
 }
 
 // Saca (y devuelve) las imágenes de un resultado, para mandarlas como contenido aparte.
