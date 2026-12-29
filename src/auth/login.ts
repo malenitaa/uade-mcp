@@ -7,7 +7,7 @@
 // el MCP vuelve a entrar solo, sin ventana y sin pedir nada: abre el perfil en modo oculto, Microsoft
 // lo reconoce y WebCampus entrega cookies nuevas. Si Microsoft pide algo (clave, MFA), se avisa y
 // hace falta la ventana. `logout` borra el perfil.
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium, type BrowserContext, type Page } from 'playwright-core';
 import { findBrowser } from '../net/browser.js';
@@ -16,7 +16,7 @@ import { INSCRIPCIONES, INSCRIPCIONES_ACCOUNT } from '../sources/inscripciones/i
 import { SHAREPOINT, SHAREPOINT_ACCOUNT } from '../sources/sharepoint/index.js';
 import { SESSION_ACCOUNT, WEBCAMPUS } from '../sources/webcampus/client.js';
 import { configDir } from './permissions.js';
-import { loadSession, saveSession } from './store.js';
+import { loadSession, saveSession, sesionActual } from './store.js';
 
 const INTERACTIVO_MS = 10 * 60 * 1000;
 
@@ -45,6 +45,12 @@ export function browserProfileExists(): boolean {
 
 export function borrarPerfil(): void {
   rmSync(browserProfileDir(), { recursive: true, force: true });
+}
+
+// Cuál es la carpeta del perfil: si un logout la borra y el navegador la vuelve a crear, es otra.
+function idDelPerfil(): string | null {
+  const s = statSync(browserProfileDir(), { throwIfNoEntry: false });
+  return s ? `${s.ino}/${s.birthtimeMs}` : null;
 }
 
 export interface Opciones {
@@ -140,11 +146,6 @@ async function correr(op: Opciones, avisarAbierta: () => void): Promise<Resultad
   if (!op.interactivo && !browserProfileExists()) return { ok: false, guardadas: [], motivo: 'todavía no iniciaste sesión nunca' };
   // Chrome/Edge/Brave instalado o el Chromium propio del MCP; sin ninguno, NavegadorFaltante dice cómo descargarlo.
   const executablePath = findBrowser();
-  // Un logout en la terminal mientras esto corre: lo que falta guardar no se guarda. Si la persona está
-  // iniciando sesión en la ventana, cuenta recién después de haberla guardado.
-  const habia = !op.interactivo && loadSession(SESSION_ACCOUNT) !== null;
-  const huboLogout = () => (habia || guardadas.length > 0) && loadSession(SESSION_ACCOUNT) === null;
-  const cortado: Resultado = { ok: false, guardadas: [], motivo: 'se cerró la sesión (logout) mientras se guardaba' };
   const propia = !ventana;
   const ctx: BrowserContext = ventana ?? (await chromium.launchPersistentContext(browserProfileDir(), {
     executablePath,
@@ -153,6 +154,17 @@ async function correr(op: Opciones, avisarAbierta: () => void): Promise<Resultad
     args: ARGS_NAVEGADOR,
   }));
   const guardadas: string[] = [];
+  // Lo que cambie otro programa mientras esto corre vale más que lo que falta guardar acá. Un logout corta
+  // siempre. Una sesión nueva también, salvo que la persona la esté por reemplazar iniciando sesión en la ventana.
+  const perfil = idDelPerfil();
+  const habia = loadSession(SESSION_ACCOUNT) !== null;
+  let sesion = sesionActual(SESSION_ACCOUNT);
+  const cortar = (): Resultado | null => {
+    const hay = loadSession(SESSION_ACCOUNT) !== null;
+    if (idDelPerfil() !== perfil || (!hay && (habia || guardadas.length > 0))) return { ok: false, guardadas: [], motivo: 'se cerró la sesión (logout) mientras se guardaba' };
+    if (sesionActual(SESSION_ACCOUNT) !== sesion && (!op.interactivo || guardadas.length > 0)) return { ok: true, guardadas, motivo: 'otro programa ya guardó una sesión nueva' };
+    return null;
+  };
   const page = propia ? (ctx.pages()[0] ?? (await ctx.newPage())) : await ctx.newPage();
   if (op.interactivo) avisarAbierta();
   try {
@@ -173,8 +185,10 @@ async function correr(op: Opciones, avisarAbierta: () => void): Promise<Resultad
     }
     const cookies = (await ctx.cookies(WEBCAMPUS)).filter((c) => !TRACKING.test(c.name));
     if (!cookies.some((c) => c.name === '.ASPXAUTH' || c.name === 'sessionuade')) return { ok: false, guardadas, motivo: 'WebCampus no entregó la cookie de sesión' };
-    if (huboLogout()) return cortado;
+    const corte = cortar();
+    if (corte) return corte;
     saveSession(SESSION_ACCOUNT, cookies.map((c) => `${c.name}=${c.value}`).join('; '));
+    sesion = sesionActual(SESSION_ACCOUNT);
     guardadas.push('WebCampus');
     log(`Sesión de WebCampus guardada (${cookies.length} cookies: ${cookies.map((c) => c.name).join(', ')}).`);
 
@@ -189,7 +203,8 @@ async function correr(op: Opciones, avisarAbierta: () => void): Promise<Resultad
       await page.waitForURL((u) => u.origin === INSCRIPCIONES && !/^\/account\//i.test(u.pathname), { timeout: 60_000 });
       await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => {});
       const ins = (await ctx.cookies(INSCRIPCIONES)).filter((c) => !TRACKING.test(c.name));
-      if (huboLogout()) return cortado;
+      const corte = cortar();
+      if (corte) return corte;
       if (ins.length) {
         saveSession(INSCRIPCIONES_ACCOUNT, ins.map((c) => `${c.name}=${c.value}`).join('; '));
         guardadas.push('Inscripciones');
@@ -203,7 +218,8 @@ async function correr(op: Opciones, avisarAbierta: () => void): Promise<Resultad
       await page.waitForURL((u) => u.origin === SHAREPOINT, { timeout: 60_000 });
       await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => {});
       const sp = (await ctx.cookies(SHAREPOINT)).filter((c) => /^(FedAuth|rtFa)$/.test(c.name));
-      if (huboLogout()) return cortado;
+      const corte = cortar();
+      if (corte) return corte;
       if (sp.length) {
         saveSession(SHAREPOINT_ACCOUNT, sp.map((c) => `${c.name}=${c.value}`).join('; '));
         guardadas.push('SharePoint');

@@ -44,14 +44,14 @@ export async function crearServidor(info: { name: string; version: string }): Pr
       ].join('\n'),
     },
   );
-  const alArrancar = await loadGranted();
-  const granted = new Set(alArrancar);
+  const vigentes = new Set(await loadGranted());
+  const granted = new Set(vigentes);
   // Cada handler corre sabiendo qué tool es (para el reporte de errores opcional) y con los permisos al
   // día: `granted` es el mismo conjunto que recibieron todas las tools.
   const registrar = server.registerTool.bind(server) as (...a: unknown[]) => unknown;
   (server as unknown as { registerTool: unknown }).registerTool = (name: string, cfg: unknown, cb: (...a: unknown[]) => unknown) =>
     registrar(name, cfg, (...a: unknown[]) => toolActual.run(name, async () => {
-      await quitarRevocados(granted, alArrancar);
+      await quitarRevocados(granted, vigentes);
       return cb(...a);
     }));
 

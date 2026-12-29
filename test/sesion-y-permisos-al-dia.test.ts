@@ -1,6 +1,6 @@
 // Lo que se corta desde la terminal con el MCP abierto (la sesión, un permiso) queda cortado.
 // Carpeta de datos temporal, llavero en memoria y sin red: nada real se toca.
-import { writeFileSync, readFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -52,6 +52,20 @@ describe('una respuesta que llega tarde', () => {
     await mientras(() => {});
     expect(guardada()).toBe('sesion=A; extra=1');
   });
+  // WebCampus, las secciones y el calendario usan cada uno su cliente, sobre la misma sesión guardada.
+  it('dos pedidos a la vez de la misma sesión, de clientes distintos, guardan las cookies de los dos', async () => {
+    sesion('sesion=A');
+    const responder: ((r: Response) => void)[] = [];
+    vi.stubGlobal('fetch', () => new Promise<Response>((r) => { responder.push(r); }));
+    const { WebCampusClient } = await import('../src/sources/webcampus/client.js');
+    const pedidos = [new WebCampusClient().get('/a.aspx'), new WebCampusClient().get('/b.aspx')];
+    await vi.waitFor(() => expect(responder).toHaveLength(2));
+    for (const [i, c] of ['x=1', 'y=2'].entries()) {
+      responder[i]!(new Response('ok', { headers: { 'set-cookie': `${c}; path=/` } }));
+      await pedidos[i];
+    }
+    expect(guardada()).toBe('sesion=A; x=1; y=2');
+  });
   it('PIA, que arranca sin cookies y las tiene solo en memoria, las sigue guardando', async () => {
     const { memoryStore, SessionClient } = await import('../src/net/session.js');
     const store = memoryStore();
@@ -63,7 +77,7 @@ describe('una respuesta que llega tarde', () => {
 
 describe('logout mientras la sesión se renueva sola', () => {
   // Navegador de mentira: entra a cada sitio y entrega sus cookies. `alEntrar` corre al llegar a cada uno.
-  async function renovar(alEntrar: (sitio: string) => void) {
+  async function renovar(alEntrar: (sitio: string) => void, interactivo = false) {
     let url = '';
     const page = {
       goto: async (u: string) => { url = u.endsWith('/Login.aspx') ? u.replace('Login', 'HomeWC') : u; alEntrar(new URL(url).host.split('.')[0]!.replace('www', 'webcampus')); },
@@ -71,7 +85,8 @@ describe('logout mientras la sesión se renueva sola', () => {
       waitForURL: async (ok: (u: URL) => boolean) => { if (!ok(new URL(url))) throw new Error('no llegó'); },
     };
     amb.navegador = { pages: () => [page], cookies: async () => [{ name: '.ASPXAUTH', value: 'nueva' }, { name: 'rtFa', value: 'nueva' }], close: async () => {} };
-    return (await import('../src/auth/login.js')).iniciarSesion({ interactivo: false });
+    Object.assign(page, { bringToFront: async () => {} });
+    return (await import('../src/auth/login.js')).iniciarSesion({ interactivo });
   }
   it('sin logout, guarda las tres', async () => {
     sesion('sesion=vencida');
@@ -86,6 +101,40 @@ describe('logout mientras la sesión se renueva sola', () => {
     const r = await renovar((s) => { if (s === sitio) amb.llavero.clear(); });
     expect([...amb.llavero.keys()]).toEqual([]);
     expect(r.ok).toBe(false);
+  });
+  it('tampoco si el logout llega con la ventana de inicio de sesión abierta', async () => {
+    sesion('sesion=vencida');
+    const r = await renovar((s) => { if (s === 'webcampus') amb.llavero.clear(); }, true);
+    expect([r.ok, [...amb.llavero.keys()]]).toEqual([false, []]);
+  });
+  // El logout también borra el perfil del navegador: eso lo delata cuando no había sesión que borrar.
+  it.each([false, true])('ni si al empezar no había ninguna guardada (con ventana: %s)', async (interactivo) => {
+    const perfil = join(amb.home, 'browser-profile');
+    const r = await renovar((s) => { if (s === 'webcampus') rmSync(perfil, { recursive: true }); }, interactivo);
+    mkdirSync(join(perfil, 'Default'), { recursive: true });
+    expect([r.ok, [...amb.llavero.keys()]]).toEqual([false, []]);
+  });
+  it('si otro programa guardó una sesión nueva mientras se renovaba, queda esa y se puede seguir', async () => {
+    sesion('sesion=vencida');
+    const r = await renovar((s) => { if (s === 'webcampus') sesion('sesion=B'); });
+    expect(guardada()).toBe('sesion=B');
+    expect(r).toMatchObject({ ok: true, guardadas: [] });
+    expect(amb.llavero.size).toBe(1);
+  });
+  it('si la cambió después de guardar WebCampus, no le suma Inscripciones ni SharePoint de la anterior', async () => {
+    sesion('sesion=vencida');
+    await renovar((s) => { if (s === 'inscripciones') sesion('sesion=B'); });
+    expect(guardada()).toBe('sesion=B');
+    expect(amb.llavero.size).toBe(1);
+  });
+  it('una cookie que guardó este mismo MCP no corta la renovación', async () => {
+    sesion('sesion=vencida');
+    const { WebCampusClient } = await import('../src/sources/webcampus/client.js');
+    vi.stubGlobal('fetch', async () => new Response('ok', { headers: { 'set-cookie': 'x=1; path=/' } }));
+    let pedido: Promise<unknown> | undefined;
+    const r = await renovar((s) => { if (s === 'webcampus') pedido ??= new WebCampusClient().get('/a.aspx'); });
+    await pedido;
+    expect(r.guardadas).toEqual(['WebCampus', 'Inscripciones', 'SharePoint']);
   });
 });
 
@@ -128,6 +177,22 @@ describe('permisos con el MCP abierto', () => {
     permisos('pia.leer'); sesion('sesion=A');
     const m = await abrir();
     permisos('pia.leer', 'webcampus.leer');
+    expect(await m.texto()).toContain('Falta el permiso');
+  });
+  it('uno revocado y vuelto a habilitar también pide reiniciar', async () => {
+    permisos('webcampus.leer'); sesion('sesion=A');
+    const m = await abrir();
+    permisos('pia.leer');
+    expect(await m.texto()).toContain('Falta el permiso');
+    permisos('webcampus.leer');
+    expect(await m.texto()).toContain('Falta el permiso');
+  });
+  it('borrar la config no devuelve lo revocado', async () => {
+    permisos('webcampus.leer'); sesion('sesion=A');
+    const m = await abrir();
+    permisos('pia.leer');
+    expect(await m.texto()).toContain('Falta el permiso');
+    rmSync(join(amb.home, 'config.json'));
     expect(await m.texto()).toContain('Falta el permiso');
   });
   it('si la config no se puede leer, no se usa ningún permiso y lo dice; al arreglarla, sigue', async () => {

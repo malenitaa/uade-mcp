@@ -1,6 +1,6 @@
 // Cliente con sesión (cookies en el llavero) para un sitio de UADE. Todo pasa por safeFetch
 // (allowlist + lista negra). Si la sesión venció no reintenta: pide `uade-mcp login`.
-import { loadSession, saveSession } from '../auth/store.js';
+import { loadSession, sesionActual, updateSession } from '../auth/store.js';
 import { comando } from '../comando.js';
 import { mergeCookies, safeFetch } from './http.js';
 import { DENY_RULES, PolicyError } from './policy.js';
@@ -37,11 +37,13 @@ export interface Page {
 export interface SessionStore {
   load(): string | null;
   save(cookie: string): void;
+  sesion?(): number; // cambia si la sesión guardada pasa a ser otra (sin esto, es siempre la misma)
 }
 
 export const keychainStore = (account: string): SessionStore => ({
   load: () => loadSession(account)?.cookie ?? null,
-  save: (cookie) => saveSession(account, cookie),
+  save: (cookie) => updateSession(account, cookie),
+  sesion: () => sesionActual(account),
 });
 
 export interface SiteConfig {
@@ -142,12 +144,13 @@ export class SessionClient {
     // Un path como "//otro-host/x" resolvería fuera del sitio y le mandaría estas cookies a otro host.
     const target = new URL(path, this.site.origin);
     if (target.origin !== this.site.origin) throw new PolicyError(`dirección fuera de ${this.site.nombre}`);
-    const enviada = this.cookie;
-    const res = await safeFetch(target, { ...init, cookie: enviada ?? '' });
+    const sesion = this.store.sesion?.();
+    const res = await safeFetch(target, { ...init, cookie: this.cookie ?? '' });
 
     // Si mientras tanto hubo un logout, entró otra persona o se renovó la sesión, estas cookies son de la
-    // anterior: no se guardan. (PIA las tiene solo en memoria y arranca sin ninguna: no aplica.)
-    if (res.setCookies.length && (this.site.sesionPorUrl || this.store.load() === enviada)) {
+    // anterior: no se guardan. Se suman a las guardadas ahora, que pueden tener las de otro pedido a la vez.
+    if (res.setCookies.length && this.store.sesion?.() === sesion) {
+      this.cookie = this.store.load();
       const next = mergeCookies(this.cookie ?? '', res.setCookies);
       if (next !== this.cookie) {
         this.cookie = next;
