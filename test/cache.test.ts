@@ -125,6 +125,54 @@ describe('caché local cifrada', () => {
     expect(() => readFileSync(file)).toThrow();
   });
 
+  describe('refrescar obliga a releer y conserva lo que había como respaldo (#154)', () => {
+    const DIA = 24 * 60 * 60 * 1000;
+    const caida = async () => { throw new Error('WebCampus respondió 503'); };
+    const armar = () => {
+      const r = { t: 0, file: join(mkdtempSync(join(tmpdir(), 'c-')), 'cache.enc'), keys: memKeys() };
+      return Object.assign(r, { nueva: () => new Cache(r.file, r.keys, true, () => r.t) });
+    };
+
+    it('si la relectura falla, vuelve la copia con su fecha y el motivo', async () => {
+      const r = armar(), c = r.nueva();
+      await c.get('cuenta', DIA, async () => 'viejo');
+      r.t = 1000;
+      expect(c.clear()).toBe(1);
+      let pedidos = 0;
+      const leido = await c.get('cuenta', DIA, async () => { pedidos++; return caida(); });
+      expect(pedidos).toBe(1);
+      expect(leido).toEqual({ value: 'viejo', actualizado: '1970-01-01T00:00:00.000Z (copia guardada, no se pudo actualizar: UADE no respondió)' });
+    });
+
+    it('si la relectura sale bien, del dato viejo no queda nada, tampoco en el archivo', async () => {
+      const r = armar(), c = r.nueva();
+      await c.get('cuenta', DIA, async () => 'viejo');
+      c.clear();
+      await c.get('cuenta', DIA, async () => 'nuevo');
+      expect((await c.get('cuenta', DIA, caida)).value).toBe('nuevo'); // y vale su plazo entero: no se vuelve a pedir
+      r.t = 2 * DIA;
+      expect((await r.nueva().get('cuenta', DIA, caida)).value).toBe('nuevo'); // otro proceso, con la copia vencida
+    });
+
+    it('refrescar un tema no vence los demás', async () => {
+      const r = armar(), c = r.nueva();
+      await c.get('cuenta', DIA, async () => 'cuenta vieja');
+      await c.get('cursada:', DIA, async () => 'cursada vieja');
+      c.clear('cuenta');
+      expect((await c.get('cursada:', DIA, async () => 'cursada nueva')).value).toBe('cursada vieja');
+      expect((await c.get('cuenta', DIA, async () => 'cuenta nueva')).value).toBe('cuenta nueva');
+    });
+
+    it('algo leído hace mucho y todavía vigente también queda de respaldo', async () => {
+      const r = armar(), c = r.nueva();
+      await c.get('programa', 60 * DIA, async () => 'programa');
+      r.t = 40 * DIA;
+      c.clear();
+      await c.get('otra', DIA, async () => 1); // guardar algo es lo que limpia las copias de más de 30 días
+      expect((await c.get('programa', 60 * DIA, caida)).value).toBe('programa');
+    });
+  });
+
   it('descartar todo no toca el estado propio del MCP ("mcp:"); destruir sí', async () => {
     const file = join(mkdtempSync(join(tmpdir(), 'c-')), 'cache.enc');
     const c = new Cache(file, memKeys(), true);

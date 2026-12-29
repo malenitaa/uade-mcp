@@ -94,6 +94,26 @@ describe('uade_refresh alcanza a todo lo que se guarda', () => {
   });
 });
 
+describe('uade_refresh con UADE caída (#154)', () => {
+  it('la consulta siguiente contesta con lo que había, y el mensaje de uade_refresh ya lo dice', async () => {
+    empezar();
+    amb.llavero.set('uade-mcp/webcampus', JSON.stringify({ cookie: 'a=1', savedAt: '2030-01-01T00:00:00.000Z' }));
+    let caida = false;
+    vi.stubGlobal('fetch', async () => (caida ? new Response('x', { status: 503 }) : new Response(readFileSync(new URL('./fixtures/webcampus/homewc.html', import.meta.url)))));
+    const { server, tools } = servidorFalso();
+    (await import('../src/tools/webcampus.js')).registerWebCampusTools(server, PERMISOS);
+    (await import('../src/tools/cache.js')).registerCacheTools(server, PERMISOS);
+    await tools.webcampus_terms!({});
+    caida = true; reloj(1);
+    const aviso = texto(await tools.uade_refresh!({ topic: 'todo' }));
+    expect(aviso).toContain('si UADE no contesta, sigue lo que había, con su fecha');
+    expect(aviso).not.toMatch(/descart|borr/i);
+    const r = await tools.webcampus_terms!({});
+    expect(r.isError, texto(r)).toBeFalsy();
+    expect(texto(r)).toContain('2030-03-01T10:00:00.000Z (copia guardada');
+  });
+});
+
 describe('sin refrescar no se pide de más', () => {
   it('dos consultas seguidas de la misma sección hacen un solo pedido', async () => {
     empezar();

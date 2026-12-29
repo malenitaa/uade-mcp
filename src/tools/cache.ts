@@ -1,4 +1,5 @@
-// uade_refresh: discards the local cache (all of it or one topic) so the next answer is read fresh from UADE.
+// uade_refresh: expires the local cache (all of it or one topic) so the next answer is read fresh from UADE.
+// What was there stays as the fallback if UADE does not answer; only logout deletes it.
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import type { Permission } from '../auth/permissions.js';
@@ -19,7 +20,7 @@ export function registerCacheTools(server: McpServer, granted: ReadonlySet<Permi
     ({ topic }) =>
       run(granted, 'webcampus.leer', async () => {
         const n = cache.clear(topic === 'todo' ? undefined : topic);
-        return `Listo: descarté ${n} datos guardados${topic === 'todo' ? '' : ` de ${topic}`}. La próxima consulta los lee de UADE.`;
+        return `Listo: marqué ${n} datos guardados${topic === 'todo' ? '' : ` de ${topic}`} como viejos. La próxima consulta los lee de UADE; si UADE no contesta, sigue lo que había, con su fecha.`;
       }),
   );
 }
