@@ -1,6 +1,6 @@
 // Reporte de errores al proyecto, SOLO si la persona prendió el permiso `reportes.errores`.
 // Qué se manda: versión del MCP, nombre de la tool, tipo de error, qué página de UADE cambió (si
-// aplica), sistema operativo y versión de Node. Solo de los errores técnicos (TypeError, fetch, JSON,
+// aplica), sistema operativo y versión de Node. Solo de los errores técnicos (TypeError, fetch,
 // librerías) va además un detalle corto con mails, números largos, rutas y textos entre comillas
 // tapados; de un ErrorDeUso (mensajes que nombran materias, archivos, carreras) no va el mensaje.
 // Qué NO se manda nunca: la pregunta, datos de la persona, contenido de páginas, cookies.
@@ -55,9 +55,10 @@ export function tapar(s: string): string {
 }
 
 // Errores técnicos: de los que vale la pena saber el mensaje (un bug del MCP, una respuesta rara de
-// UADE, una librería). Un ErrorDeUso lleva datos del estudiante en el mensaje; de él va solo el tipo.
+// UADE, una librería). Un ErrorDeUso lleva datos del estudiante en el mensaje, y un SyntaxError puede citar
+// lo que se estaba leyendo: de ellos va solo el tipo.
 export function esTecnico(err: Error): boolean {
-  return !(err instanceof ErrorDeUso) && !(err instanceof PageChangedError);
+  return !(err instanceof ErrorDeUso) && !(err instanceof PageChangedError) && !(err instanceof SyntaxError);
 }
 
 export function armarReporte(err: Error, tool: string): Reporte {
@@ -80,7 +81,10 @@ const clave = (r: Reporte) => `${r.tool}|${r.tipo}|${r.pagina ?? ''}`;
 function yaReportadoHoy(r: Reporte, dir: string): boolean {
   const archivo = join(dir, 'reportes.json');
   let d: Record<string, string> = {};
-  try { d = JSON.parse(readFileSync(archivo, 'utf8')); } catch { /* primera vez */ }
+  try {
+    const leido: unknown = JSON.parse(readFileSync(archivo, 'utf8'));
+    if (leido && typeof leido === 'object' && !Array.isArray(leido)) d = leido as Record<string, string>; // dañado: como la primera vez
+  } catch { /* primera vez */ }
   const hoy = new Date().toISOString().slice(0, 10);
   if (d[clave(r)] === hoy) return true;
   for (const k of Object.keys(d)) if (d[k] !== hoy) delete d[k];
