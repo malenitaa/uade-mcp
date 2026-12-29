@@ -85,6 +85,22 @@ describe('UADE cambió la página y hay copia', () => {
   });
 });
 
+describe('varias páginas en una respuesta', () => {
+  it('van todas, aunque sean del mismo tipo (la oferta de dos materias); la misma, una sola vez', async () => {
+    const { Cache } = await import('../src/cache/cache.js');
+    const { run } = await import('../src/tools/common.js');
+    const { PageChangedError } = await import('../src/sources/webcampus/parse.js');
+    let ahora = 0;
+    const c = new Cache(undefined, undefined, true, () => ahora);
+    const leer = (k: string) => c.get(k, 1, async () => { if (ahora) throw new PageChangedError('oferta', `<p>página de ${k}</p>`); return k; });
+    await leer('A'); await leer('B');
+    ahora = 10;
+    const r = await run(new Set(['webcampus.leer']) as never, 'webcampus.leer', async () => [await leer('A'), await leer('B'), await leer('A')]) as R;
+    const textos = r.content.slice(1).map((x) => JSON.parse(x.text).textoSinEstructura.match(/página de ./)[0]);
+    expect(textos).toEqual(['página de A', 'página de B']);
+  });
+});
+
 describe('otros motivos', () => {
   const motivo = async (despues: () => Response) => { const { r, datos } = await cuenta(despues); return [datos.actualizado.match(/actualizar: (.*)\)$/)?.[1], r.content.length]; };
   it('UADE caída: no respondió', async () => {

@@ -110,10 +110,10 @@ async function responder(
 }
 
 // Lo de arriba salió de una copia guardada porque UADE cambió la página: va también lo que dice ahora, que
-// puede traer algo más nuevo (una deuda de ayer). Una vez por página, aunque se haya pedido varias veces.
+// puede traer algo más nuevo (una deuda de ayer). La misma página pedida varias veces va una sola.
 function textoActual(tapados: Error[]): ToolContent[] {
-  const paginas = new Map(tapados.flatMap((e) => (e instanceof PageChangedError && e.texto ? [[e.pagina, e.texto] as const] : [])));
-  return [...paginas].map(([pagina, texto]) => ({ type: 'text', text: JSON.stringify({
+  const paginas = new Map(tapados.flatMap((e) => (e instanceof PageChangedError && e.texto ? [[`${e.pagina}\n${e.texto}`, { pagina: e.pagina, texto: e.texto }] as const] : [])));
+  return [...paginas.values()].map(({ pagina, texto }) => ({ type: 'text', text: JSON.stringify({
     aviso: `Lo de "${pagina}" que va arriba sale de una copia guardada, porque UADE cambió esa página y el MCP todavía no la sabe leer. Acá va el texto de la página ahora, sin procesar: leelo con cuidado, fijate si trae algo más nuevo que la copia y decile al estudiante de dónde sale cada dato.`,
     modoDegradado: true,
     pagina,
