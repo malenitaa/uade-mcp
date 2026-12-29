@@ -25,8 +25,8 @@ export function registerSeccionesTools(server: McpServer, granted: ReadonlySet<P
     },
     ({ degree }) =>
       run(granted, 'webcampus.leer', async () => {
-        // Clave nueva (v2): lo guardado antes no traía la lista de carreras online.
-        const { value: a, actualizado } = await cache.get('aranceles:tabla:v2', TTL.semana, async () => {
+        // Clave nueva (v3): lo guardado antes tenía montos de una tabla en el lugar de otra.
+        const { value: a, actualizado } = await cache.get('aranceles:tabla:v3', TTL.semana, async () => {
           const { fuente, texto } = await sec.textoCompleto('aranceles_pdf');
           return { fuente, ...parseAranceles(texto) };
         });
@@ -55,8 +55,13 @@ export function registerSeccionesTools(server: McpServer, granted: ReadonlySet<P
           : online.length
             ? `Los montos de acá son de la versión presencial. La versión online (${filas}) tiene otro arancel, que esta tabla no trae. ${dondeVerlo}`
             : undefined;
+        const faltan = encontradas.flatMap((c) => {
+          const nombres = [!c.matriculaCuatrimestral && 'matrícula cuatrimestral', !c.cuotaMensual5Materias && 'cuota mensual por 5 materias', !c.cuotaMensualPorMateria && 'cuota mensual por materia'].filter(Boolean);
+          return nombres.length ? `${c.codigo} ${c.carrera}: ${nombres.join(' y ')}` : [];
+        });
+        const montosQueFaltan = faltan.length ? `No encontré en el PDF estos montos: ${faltan.join('; ')}. No los calcules a partir de los otros. El PDF oficial se lee con webcampus_section, section aranceles_pdf.` : undefined;
         const { carreras: _todas, online: _online, ...resto } = a;
-        return { actualizado, ...resto, consulta: propia ? `tu carrera: ${propia}` : consulta, carreras: encontradas, arancelOnline, aviso: UNTRUSTED_NOTE };
+        return { actualizado, ...resto, consulta: propia ? `tu carrera: ${propia}` : consulta, carreras: encontradas, montosQueFaltan, arancelOnline, aviso: UNTRUSTED_NOTE };
       }),
   );
   server.registerTool(

@@ -1,6 +1,14 @@
 // Tabla de aranceles: filas por código (tres tablas en orden), facultad, vigencia y búsqueda por carrera.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { buscarCarrera, coincidencia, parseAranceles } from '../src/sources/webcampus/aranceles.js';
+import { registerSeccionesTools } from '../src/tools/secciones.js';
+
+// La copia local, en memoria y a la vista: la clave importa (lo guardado antes traía montos corridos).
+const copia = vi.hoisted(() => new Map<string, unknown>());
+vi.mock('../src/cache/cache.js', () => ({ TTL: {}, cache: { get: async (k: string, _t: number, fn: () => Promise<unknown>) => {
+  if (!copia.has(k)) copia.set(k, await fn());
+  return { value: copia.get(k), actualizado: '2030-01-01T00:00' };
+} } }));
 
 // Texto sintético con el desorden típico del PDF: títulos después de las filas, valores sueltos.
 const texto = [
@@ -8,11 +16,13 @@ const texto = [
   '16 Ingeniería Ficticia 489.147 489.147 489.147 131 Lic. en Gestión de la Tecnología Ficticia 489.147 489.147 489.147',
   'V131 Lic. en Gestión de la Tecnología Ficticia (ONLINE) Cod.Carr. Facultad de Comunicación - Carreras Mañana Tarde Noche',
   '73 Lic. en Comunicación Ficticia 512.344 512.344 512.344 Virtual 490.993 ARANCELES VIGENTES A PARTIR DEL 1/10/2030 CAMPUS BUENOS AIRES Valor Matrícula Cuatrimestral | en pesos',
+  'Cod. Facultad Cod.Carr. Facultad de Ingeniería y Ciencias Exactas - Carreras Mañana Tarde Noche',
   '16 Ingeniería Ficticia 625.502 562.619 541.430 131 Lic. en Gestión de la Tecnología Ficticia 652.034 573.284 586.444 73 Lic. en Comunicación Ficticia 700.000 600.000 500.000 652.034 519.886',
   'Valor de referencia cuota mensual por 5 inscripciones a Asignatura de 68 hs | en pesos',
+  'Cod. Facultad Cod.Carr. Facultad de Ingeniería y Ciencias Exactas - Carreras Mañana Tarde Noche',
   '16 Ingeniería Ficticia 133.791 106.316 103.996 131 Lic. en Gestión de la Tecnología Ficticia 137.272 120.692 123.463 73 Lic. en Comunicación Ficticia 150.000 120.000 100.000',
   'Valores Asignaturas Individuales (valor cuota mensual por asignatura)| en pesos',
-  'Campus UADE Costa Argentina P131 Lic. en Gestión de la Tecnología Ficticia ---- 426.440 ---- P131 Lic. en Gestión de la Tecnología Ficticia ---- 568.617 ---- P131 Lic. en Gestión de la Tecnología Ficticia ---- 119.714 ----',
+  ...['---- 426.440 ----', '---- 568.617 ----', '---- 119.714 ----'].map((v) => `Cod. Facultad Cod.Carr. Campus UADE Costa Argentina - Carreras Mañana Tarde Noche P131 Lic. en Gestión de la Tecnología Ficticia ${v}`),
   'Los aranceles del Turno Virtual de carreras presenciales serán equivalentes a los aranceles de Turno Mañana de la misma carrera, a excepción de aquellas que tengan su versión ONLINE. En estos casos, el valor del Turno Virtual tendrá el mismo valor que el de la carrera online.',
   'Cod. Otros Aranceles - Derecho de Admisión 286.000 - Derecho de Admisión - Costa Argentina 209.000 - Gasto Administrativo para Extranjeros - Grado USD 300',
 ].join(' ');
@@ -50,5 +60,91 @@ describe('parseAranceles', () => {
     expect(buscarCarrera(a, 'gestion de tecnologia costa').map((c) => c.codigo)).toEqual(['131', 'P131']);
     expect(buscarCarrera(a, 'ingeniería').map((c) => c.codigo)).toEqual(['16']);
     expect(buscarCarrera(a, 'abogacía')).toEqual([]);
+  });
+});
+
+// Un PDF como el vigente: tres tablas por campus, cada una con su encabezado. Montos y carreras inventados.
+const COMPLETA = '16 Ingeniería Ficticia';
+const pdf = (tablas: [string, string, string], costa?: [string, string, string]) => [
+  ...tablas.map((filas) => `Cod. Facultad Cod.Carr. Facultad de Ingeniería - Carreras Mañana Tarde Noche ${filas}`),
+  ...(costa ?? []).map((filas) => `Cod. Facultad Cod.Carr. Campus UADE Costa Argentina - Carreras Mañana Tarde Noche ${filas}`),
+].join(' ');
+const M = { matriculaCuatrimestral: '480.000 480.000 480.000', cuotaMensual5Materias: '700.000 600.000 500.000', cuotaMensualPorMateria: '150.000 120.000 100.000' };
+const CAMPOS = Object.keys(M) as (keyof typeof M)[];
+const LEIDO = {
+  matriculaCuatrimestral: { manana: 480000, tarde: 480000, noche: 480000 },
+  cuotaMensual5Materias: { manana: 700000, tarde: 600000, noche: 500000 },
+  cuotaMensualPorMateria: { manana: 150000, tarde: 120000, noche: 100000 },
+};
+// La 73 no tiene fila en la tabla `falta`, y es la primera de las otras dos: no hay otra fila que ayude a ubicarla.
+const sinFila = (falta: keyof typeof M) => pdf(CAMPOS.map((c) => `${c === falta ? '' : `73 Lic. en Comunicación Ficticia ${M[c]} `}${COMPLETA} ${M[c]}`) as [string, string, string]);
+
+describe('cada monto sale de su tabla (#99)', () => {
+  it.each(CAMPOS)('si a una carrera le falta la fila de %s, ese campo queda vacío y los otros dos no se corren', (falta) => {
+    const c = parseAranceles(sinFila(falta), 0).carreras.find((x) => x.codigo === '73');
+    expect(c).toMatchObject({ ...LEIDO, [falta]: null });
+  });
+
+  it('una nota con un número y montos sueltos ("mínimo es de 6 Asignaturas. 642.933…") no es una fila de la carrera 6', () => {
+    const f = (m: string) => `6 Lic. en Producción Ficticia ${m} ${COMPLETA} ${m}`;
+    const nota = '(*) Para estas carreras el mínimo es de 6 Asignaturas. 642.933 507.776 699.174';
+    const a = parseAranceles(pdf([f(M.matriculaCuatrimestral), f(M.cuotaMensual5Materias), `${nota} ${f(M.cuotaMensualPorMateria)}`]), 0);
+    expect(a.carreras.find((x) => x.codigo === '6')).toMatchObject({ carrera: 'Lic. en Producción Ficticia', ...LEIDO });
+  });
+
+  it('dos filas de la misma carrera en una tabla (plan nuevo): vale la primera y no se corre nada', () => {
+    const f = (m: string) => `33 Lic. en Gastronomía Ficticia ${m}`;
+    const a = parseAranceles(pdf([f(M.matriculaCuatrimestral), `${f(M.cuotaMensual5Materias)} 33 Lic. en Gastronomía Ficticia (Plan Nuevo) 999.999 999.999 999.999`, f(M.cuotaMensualPorMateria)]), 0);
+    expect(a.carreras).toHaveLength(1);
+    expect(a.carreras[0]).toMatchObject(LEIDO);
+  });
+
+  it('lee los códigos de cinco cifras', () => {
+    const f = (m: string) => `22183 Prog. Conj. Ficticio ${m}`;
+    expect(parseAranceles(pdf([f(M.matriculaCuatrimestral), f(M.cuotaMensual5Materias), f(M.cuotaMensualPorMateria)]), 0).carreras[0]).toMatchObject({ codigo: '22183', ...LEIDO });
+  });
+
+  it('el campus sale de la tabla: en las de Costa hay carreras sin la P', () => {
+    const f = (m: string) => `${COMPLETA} ${m}`;
+    const g = (m: string) => `741 Lic. en Gestión Ficticia (Costa Argentina) ${m}`;
+    const a = parseAranceles(pdf(CAMPOS.map((c) => f(M[c])) as [string, string, string], CAMPOS.map((c) => g(M[c])) as [string, string, string]), 0);
+    expect(a.carreras.map((c) => [c.codigo, c.campus])).toEqual([['16', 'Buenos Aires'], ['741', 'Costa Argentina']]);
+    expect(a.carreras[1]).toMatchObject(LEIDO);
+  });
+
+  it('si no están las tres tablas de un campus no se sabe cuál es cuál: avisa que cambió el formato y no da montos', () => {
+    const dos = pdf([`${COMPLETA} ${M.matriculaCuatrimestral}`, `${COMPLETA} ${M.cuotaMensual5Materias}`, '']).replace(/Cod\. Facultad(?!.*Cod\. Facultad)/, '');
+    expect(() => parseAranceles(dos, 0)).toThrow('cambió de formato');
+  });
+});
+
+describe('uade_tuition con una fila que falta', () => {
+  async function tuition(texto: string, degree: string) {
+    let h!: (a: Record<string, unknown>) => Promise<{ content: { text: string }[] }>;
+    const fake = { registerTool: (n: string, _c: unknown, cb: typeof h) => { if (n === 'uade_tuition') h = cb; } };
+    registerSeccionesTools(fake as never, new Set(['webcampus.leer']) as never, { textoCompleto: async () => ({ fuente: 'x', texto }) } as never);
+    return JSON.parse((await h({ degree })).content[0]!.text);
+  }
+  // El mínimo de carreras que exige el parser, para que la tool no lo tome por un cambio de formato.
+  const letra = (i: number) => String.fromCharCode(97 + (i % 26)).repeat(3) + String.fromCharCode(97 + Math.floor(i / 26)).repeat(3);
+  const relleno = (m: string) => Array.from({ length: 40 }, (_, i) => `${200 + i} Lic. en Relleno ${letra(i)} ${m}`).join(' ');
+  const texto = pdf(CAMPOS.map((c) => `${c === 'cuotaMensual5Materias' ? '' : `73 Lic. en Comunicación Ficticia ${M[c]} `}${COMPLETA} ${M[c]} ${relleno(M[c])}`) as [string, string, string]);
+
+  it('dice qué monto no está, de qué carrera, y manda al PDF', async () => {
+    copia.clear();
+    const r = await tuition(texto, 'comunicación ficticia');
+    expect(r.carreras[0]).not.toHaveProperty('cuotaMensual5Materias');
+    expect(r.montosQueFaltan).toMatch(/73 Lic\. en Comunicación Ficticia: cuota mensual por 5 materias/);
+    expect(r.montosQueFaltan).toMatch(/webcampus_section.*aranceles_pdf/);
+  });
+  it('una carrera completa sale sin ese aviso', async () => {
+    copia.clear();
+    expect(await tuition(texto, 'ingeniería ficticia')).not.toHaveProperty('montosQueFaltan');
+  });
+  it('lo que guardó la versión anterior, con montos corridos, no se usa', async () => {
+    copia.clear();
+    const vieja = { codigo: '16', carrera: 'Ingeniería Ficticia', facultad: null, campus: 'Buenos Aires', matriculaCuatrimestral: { manana: 1, tarde: 1, noche: 1 }, cuotaMensual5Materias: null, cuotaMensualPorMateria: null };
+    copia.set('aranceles:tabla:v2', { fuente: 'x', carreras: [vieja], online: [], notas: [] });
+    expect((await tuition(texto, 'ingeniería ficticia')).carreras[0]).toMatchObject(LEIDO);
   });
 });

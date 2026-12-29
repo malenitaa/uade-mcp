@@ -12,7 +12,7 @@ vi.mock('../src/cache/cache.js', () => ({ TTL: {}, cache: { get: async (_k: stri
 // 40 carreras de relleno (el mínimo que exige el parser), la 131 con versión online (V131) y la 16 sin.
 const LETRAS = 'abcdefghijklmnopqrstuvwxyz';
 const relleno = Array.from({ length: 40 }, (_, i) => `${200 + i} Lic. en Relleno ${LETRAS[i % 26]!.repeat(4)}${LETRAS[Math.floor(i / 26)]!.repeat(4)}`);
-const tabla = (v: string) => [...relleno, '16 Ingeniería Ficticia', '131 Lic. en Gestión de la Tecnología Ficticia'].map((f) => `${f} ${v} ${v} ${v}`).join(' ');
+const tabla = (v: string) => 'Cod. Facultad Cod.Carr. Mañana Tarde Noche ' + [...relleno, '16 Ingeniería Ficticia', '131 Lic. en Gestión de la Tecnología Ficticia'].map((f) => `${f} ${v} ${v} ${v}`).join(' ');
 const NOTA = 'Los aranceles del Turno Virtual de carreras presenciales serán equivalentes a los aranceles de Turno Mañana de la misma carrera, a excepción de aquellas que tengan su versión ONLINE. En estos casos, el valor del Turno Virtual tendrá el mismo valor que el de la carrera online.';
 const FILA_ONLINE = 'V131 Lic. en Gestión de la Tecnología Ficticia (ONLINE)';
 // El valor online, pegado a su fila o suelto más adelante (el texto del PDF sale desordenado).

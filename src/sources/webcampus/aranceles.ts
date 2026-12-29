@@ -1,8 +1,9 @@
 // Tabla de aranceles del PDF oficial (SharePoint ArchivosAranceles), que WebCampus enlaza desde
 // Aranceles. Por carrera y turno trae tres valores: matrícula cuatrimestral, cuota mensual de
 // referencia (5 materias de 68 hs) y cuota mensual por materia individual. El texto del PDF sale
-// desordenado (títulos después de las filas), así que se leen las filas por su código de carrera:
-// cada código aparece tres veces, en ese orden de tablas.
+// desordenado (títulos después de las filas), pero cada tabla empieza con el mismo encabezado: son tres
+// por campus, en ese orden. Cada fila vale para la tabla en la que está, no por cuántas veces ya salió
+// su código: a varias carreras les falta alguna fila.
 import { PageChangedError } from './parse.js';
 
 export interface PorTurno {
@@ -44,9 +45,12 @@ export const MIN_CARRERAS_ARANCEL = 40;
 const VALOR = '(\\d{1,3}(?:\\.\\d{3})+|----)';
 // código (P = Costa Argentina; los V = online se saltean: su fila no trae tres valores), nombre sin
 // dígitos (así nunca se come el código de la fila siguiente) y tres valores.
-const FILA = new RegExp(`(?<![\\d.])(P?\\d{1,4})\\s+([^\\d]{3,120}?)\\s+${VALOR}\\s+${VALOR}\\s+${VALOR}(?![\\d.])`, 'g');
+const FILA = new RegExp(`(?<![\\d.])(P?\\d{1,5})\\s+([^\\d]{3,120}?)\\s+${VALOR}\\s+${VALOR}\\s+${VALOR}(?![\\d.])`, 'g');
 
 const FILA_ONLINE = /(?<![\w.])(V\d{1,4})\s+([^\d]{3,120}?\(ONLINE\))/gi;
+
+const INICIO_TABLA = /Cod\. Facultad Cod\.Carr\.( Campus UADE Costa Argentina)?/g;
+const CAMPOS = ['matriculaCuatrimestral', 'cuotaMensual5Materias', 'cuotaMensualPorMateria'] as const;
 
 const num = (s: string): number | null => (s === '----' ? null : Number(s.replace(/\./g, '')));
 const limpiar = (s: string): string => s.replace(/\s+/g, ' ').replace(/\s*\(\*+\)\s*$/, '').trim();
@@ -57,10 +61,21 @@ export function parseAranceles(texto: string, minimoCarreras = MIN_CARRERAS_ARAN
   for (const m of t.matchAll(/Facultad de [A-Za-zÁÉÍÓÚÑáéíóúñ ]+?(?= - Carreras| \(Online\)| Mañana| Cod)/g)) facultades.push({ pos: m.index!, nombre: m[0].trim() });
   const facultadEn = (pos: number): string | null => facultades.filter((f) => f.pos < pos).at(-1)?.nombre ?? null;
 
-  const porCodigo = new Map<string, ArancelCarrera & { vistas: number }>();
+  const cambioDeFormato = (que: string) => new PageChangedError(`tabla de aranceles (el PDF cambió de formato: ${que}; consultá el texto con webcampus_section aranceles_pdf)`);
+  const cuantas = { 'Buenos Aires': 0, 'Costa Argentina': 0 };
+  const tablas = [...t.matchAll(INICIO_TABLA)].map((m) => {
+    const campus = m[1] ? 'Costa Argentina' : 'Buenos Aires';
+    return { pos: m.index!, campus, campo: CAMPOS[cuantas[campus]++] } as const;
+  });
+  // Con más o menos de tres no se sabe cuál es cuál: mejor ningún monto que uno en el lugar de otro.
+  for (const [campus, n] of Object.entries(cuantas)) if (n && n !== CAMPOS.length) throw cambioDeFormato(`${n} tablas de ${campus} en vez de ${CAMPOS.length}`);
+
+  const porCodigo = new Map<string, ArancelCarrera>();
   for (const m of t.matchAll(FILA)) {
     const [, codigo, nombre, a, b, c] = m as unknown as [string, string, string, string, string, string];
-    if (/Cod\.|Facultad|Carreras|Turnos|Valor/.test(nombre)) continue; // encabezados pegados
+    if (/Cod\.|Facultad|Carreras|Turnos|Valor|Asignaturas/.test(nombre)) continue; // encabezados y notas pegados
+    const tabla = tablas.filter((x) => x.pos < m.index!).at(-1);
+    if (!tabla?.campo) continue;
     const valores: PorTurno = { manana: num(a), tarde: num(b), noche: num(c) };
     let fila = porCodigo.get(codigo);
     if (!fila) {
@@ -68,21 +83,18 @@ export function parseAranceles(texto: string, minimoCarreras = MIN_CARRERAS_ARAN
         codigo,
         carrera: limpiar(nombre),
         facultad: facultadEn(m.index!),
-        campus: codigo.startsWith('P') ? 'Costa Argentina' : 'Buenos Aires',
+        campus: tabla.campus,
         matriculaCuatrimestral: null,
         cuotaMensual5Materias: null,
         cuotaMensualPorMateria: null,
-        vistas: 0,
       };
       porCodigo.set(codigo, fila);
     }
-    const campo = (['matriculaCuatrimestral', 'cuotaMensual5Materias', 'cuotaMensualPorMateria'] as const)[fila.vistas];
-    if (campo) fila[campo] = valores;
-    fila.vistas++;
+    fila[tabla.campo] ??= valores; // una segunda fila en la misma tabla es otra variante del plan
   }
-  const carreras = [...porCodigo.values()].filter((f) => f.vistas >= 2).map(({ vistas: _v, ...f }) => f);
+  const carreras = [...porCodigo.values()].filter((f) => CAMPOS.filter((c) => f[c]).length >= 2);
   if (carreras.length < minimoCarreras) {
-    throw new PageChangedError(`tabla de aranceles (el PDF cambió de formato: ${carreras.length} carreras legibles; consultá el texto con webcampus_section aranceles_pdf)`);
+    throw cambioDeFormato(`${carreras.length} carreras legibles`);
   }
 
   const online = new Map<string, CarreraOnline>();
