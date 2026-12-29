@@ -1,9 +1,11 @@
 // Ventanas de inscripción tal como están ahora, para las tools que las usan. "Abierta" se lee del
 // sitio y se guarda: la copia vale hasta la próxima fecha de apertura o cierre (ahí se vuelve a
 // pedir, porque una ventana recién abierta trae además su link a PIA). Si no se puede releer, se usa
-// la copia: abierta o cerrada sale de las fechas y la respuesta dice de cuándo es.
+// la copia: abierta o cerrada sale de las fechas y la respuesta dice de cuándo es. Si lo leído
+// contradice a las fechas, la copia vale un minuto y la respuesta lo avisa.
 import { cache, TTL } from '../cache/cache.js';
 import type { Inscripciones, VentanaInscripcion } from '../sources/inscripciones/index.js';
+import { toArgentineDates } from './common.js';
 
 // `desde` y `hasta` vienen sin zona y son hora de Argentina (UTC-3 todo el año), esté donde esté la
 // compu. Sin hora: `desde` es el comienzo de ese día y `hasta`, el final.
@@ -17,10 +19,29 @@ function instante(fecha: string | null, finDelDia: boolean): number | null {
 const fechas = (v: VentanaInscripcion): { desde: number | null; hasta: number | null } => ({ desde: instante(v.desde, false), hasta: instante(v.hasta, true) });
 const cruzo = (t: number | null, leido: number, ahora: number): boolean => t !== null && leido < t && t <= ahora;
 
-// Cuánto vale una lectura hecha en `leido`: hasta la próxima apertura o cierre.
+// Lo que dicen las fechas, si alcanza para contradecir a la página: abierta, solo con las dos; cerrada,
+// con una sola (todavía no abrió o ya cerró).
+type SegunFechas = 'abierta' | 'todavía no' | 'ya cerró' | null;
+function segunFechas(v: VentanaInscripcion, ahora: number): SegunFechas {
+  const { desde, hasta } = fechas(v);
+  if (desde !== null && ahora < desde) return 'todavía no';
+  if (hasta !== null && hasta <= ahora) return 'ya cerró';
+  return desde !== null && hasta !== null ? 'abierta' : null;
+}
+function seContradice(v: VentanaInscripcion, ahora: number): boolean {
+  const s = segunFechas(v, ahora);
+  return s !== null && v.abierta !== (s === 'abierta');
+}
+
+// A la hora justa el sitio puede tardar en ponerse al día, o el reloj de la compu estar adelantado: esa
+// lectura no se puede dar por buena tres horas (#190).
+const CONTRADICTORIA = 60 * 1000;
+
+// Cuánto vale una lectura hecha en `leido`: hasta la próxima apertura o cierre, y no más de un minuto si contradice a las fechas.
 export function hastaLaProximaFecha(ventanas: VentanaInscripcion[], leido: number): number {
   const proximas = ventanas.flatMap((v) => Object.values(fechas(v))).filter((t): t is number => t !== null && t > leido);
-  return Math.min(...proximas) - leido; // sin fechas por delante: Infinity, y vale el plazo de siempre
+  const tope = ventanas.some((v) => seContradice(v, leido)) ? CONTRADICTORIA : Infinity;
+  return Math.min(Math.min(...proximas) - leido, tope); // sin fechas por delante ni contradicción: Infinity, y vale el plazo de siempre
 }
 
 // La ventana como está en `ahora`, a partir de una lectura hecha en `leido`. Si desde entonces abrió
@@ -40,12 +61,24 @@ export function avisoDeCopia(que: string, actualizado: string): string | undefin
   return `Atención: ${que} de una copia guardada el ${d}/${mes}/${a} ${h} (${m[2]}).`;
 }
 
+function avisoDeContradiccion(v: VentanaInscripcion, ahora: number): string | undefined {
+  if (!seContradice(v, ahora)) return undefined;
+  const s = segunFechas(v, ahora);
+  const que = s === 'abierta' ? `abre el ${toArgentineDates(v.desde)}: ya debería estar abierta`
+    : s === 'ya cerró' ? `cierra el ${toArgentineDates(v.hasta)}: ya debería estar cerrada`
+    : `abre el ${toArgentineDates(v.desde)}: todavía no debería estar abierta`;
+  return `Atención: "${v.nombre}" figura ${v.abierta ? 'abierta' : 'cerrada'} en el sitio, pero por la fecha publicada ${que}. Puede ser que el sitio todavía no se haya actualizado: volvé a consultar en un minuto.`;
+}
+
 export async function leerVentanas(insc: Pick<Inscripciones, 'ventanas'>): Promise<{ ventanas: VentanaInscripcion[]; actualizado: string; aviso?: string }> {
   const r = await cache.get('ventanas', TTL.corto, () => insc.ventanas(), hastaLaProximaFecha);
   const leido = Date.parse(r.actualizado.split(' ')[0]!);
+  const ahora = Date.now();
+  const ventanas = r.value.map((v) => ventanaAhora(v, leido, ahora));
+  const avisos = [avisoDeCopia('las ventanas de inscripción salen', r.actualizado), ...ventanas.map((v) => avisoDeContradiccion(v, ahora))].filter((a) => a !== undefined);
   return {
-    ventanas: r.value.map((v) => ventanaAhora(v, leido, Date.now())),
+    ventanas,
     actualizado: r.actualizado,
-    aviso: avisoDeCopia('las ventanas de inscripción salen', r.actualizado),
+    aviso: avisos.length ? avisos.join(' ') : undefined,
   };
 }
