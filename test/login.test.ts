@@ -13,7 +13,7 @@ const amb = vi.hoisted(() => {
 });
 vi.mock('playwright-core', () => ({ chromium: { launchPersistentContext: async () => { if (!amb.lanzar) throw new Error('sin navegador en este test'); return amb.lanzar(); } } }));
 
-afterEach(() => { vi.unstubAllGlobals(); setRenovador(null); vi.useRealTimers(); amb.lanzar = null; });
+afterEach(() => { vi.unstubAllGlobals(); setRenovador(null); olvidarRenovacionFallida(); vi.useRealTimers(); amb.lanzar = null; });
 
 const store = (): SessionStore & { cookie: string | null } => {
   const s = { cookie: null as string | null, load: () => s.cookie, save: (c: string) => { s.cookie = c; } };
@@ -92,6 +92,36 @@ describe('uade_login', () => {
     expect(r2.content[0]!.text).toContain('ya está abierta');
     expect(login).toHaveBeenCalledTimes(2);
     terminar({ ok: true, guardadas: ['WebCampus'] });
+  });
+
+  // #200: el intento sin ventana puede tardar 45 s; si uno acaba de fallar, este va a fallar igual.
+  describe('si un intento sin ventana falló hace menos de dos minutos', () => {
+    const MINUTO = 60 * 1000;
+    const NO_ALCANZA = { ok: false, guardadas: [], motivo: 'Microsoft pidió clave' };
+    // Una tool encuentra la sesión vencida y la renovación automática no alcanza.
+    const vencer = async () => {
+      vi.stubGlobal('fetch', async () => new Response('x'));
+      setRenovador(async () => false);
+      await expect(new WebCampusClient(store()).get('/HomeWC.aspx')).rejects.toThrow(SessionExpiredError);
+    };
+    const queEspera = () => vi.fn((op: { interactivo: boolean }) => op.interactivo ? new Promise<typeof NO_ALCANZA>(() => {}) : Promise.resolve(NO_ALCANZA));
+
+    it('abre la ventana directamente y dice que no se pudo renovar sola', async () => {
+      await vencer();
+      const login = queEspera();
+      const r = await armar(login).tool({});
+      expect(login.mock.calls).toEqual([[{ interactivo: true }]]);
+      expect(r.content[0]!.text).toMatch(/^No se pudo renovar sola hace un momento\. Se abrió la ventana/);
+    });
+
+    it('pasados los dos minutos vuelve a probar primero sin ventana', async () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date('2030-03-01T10:00:00Z') });
+      await vencer();
+      vi.setSystemTime(Date.now() + 2 * MINUTO);
+      const login = queEspera();
+      await armar(login).tool({});
+      expect(login.mock.calls).toEqual([[{ interactivo: false }], [{ interactivo: true }]]);
+    });
   });
 
   // #133: la ventana puede no abrirse nunca, o abrirse y que el login falle después.
