@@ -92,11 +92,20 @@ describe('cada monto sale de su tabla (#99)', () => {
     expect(a.carreras.find((x) => x.codigo === '6')).toMatchObject({ carrera: 'Lic. en Producción Ficticia', ...LEIDO });
   });
 
-  it('dos filas de la misma carrera en una tabla (plan nuevo): vale la primera y no se corre nada', () => {
+  it.each([false, true])('el plan nuevo de una carrera va aparte, con sus montos (primero en la tabla: %s)', (primero) => {
+    const NUEVO = '33 Lic. en Gastronomía Ficticia (Plan Nuevo - Ficticio) 999.999 999.999 999.999';
     const f = (m: string) => `33 Lic. en Gastronomía Ficticia ${m}`;
-    const a = parseAranceles(pdf([f(M.matriculaCuatrimestral), `${f(M.cuotaMensual5Materias)} 33 Lic. en Gastronomía Ficticia (Plan Nuevo) 999.999 999.999 999.999`, f(M.cuotaMensualPorMateria)]), 0);
-    expect(a.carreras).toHaveLength(1);
-    expect(a.carreras[0]).toMatchObject(LEIDO);
+    const a = parseAranceles(pdf([f(M.matriculaCuatrimestral), (primero ? [NUEVO, f(M.cuotaMensual5Materias)] : [f(M.cuotaMensual5Materias), NUEVO]).join(' '), f(M.cuotaMensualPorMateria)]), 0);
+    expect(a.carreras).toHaveLength(2);
+    expect(a.carreras.find((c) => !c.carrera.includes('Plan Nuevo'))).toMatchObject(LEIDO);
+    const nuevo = a.carreras.find((c) => c.carrera.includes('Plan Nuevo'))!;
+    expect(nuevo).toMatchObject({ codigo: '33', matriculaCuatrimestral: null, cuotaMensual5Materias: { manana: 999999 }, cuotaMensualPorMateria: null });
+    expect(buscarCarrera(a, 'gastronomía ficticia')).toHaveLength(2);
+  });
+
+  it('una fila online (código con V) seguida de tres valores no se lee como presencial', () => {
+    const a = parseAranceles(pdf([`V999 Lic. en Exclusiva Ficticia (ONLINE) Virtual 390.993 652.034 519.886 ${COMPLETA} ${M.matriculaCuatrimestral}`, `${COMPLETA} ${M.cuotaMensual5Materias}`, `${COMPLETA} ${M.cuotaMensualPorMateria}`]), 0);
+    expect(a.carreras.map((c) => c.codigo)).toEqual(['16']);
   });
 
   it('lee los códigos de cinco cifras', () => {

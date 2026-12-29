@@ -46,7 +46,7 @@ export function registerSeccionesTools(server: McpServer, granted: ReadonlySet<P
         const pideOnline = planConV || /\bonline\b/i.test(consulta);
         const encontradas = pideOnline ? [] : buscarCarrera(a, consulta);
         // Sin presencial que mostrar, las filas online parecidas (candidatas); con presencial, solo su versión online.
-        const online = encontradas.length ? encontradas.flatMap((c) => versionOnline(a, c) ?? []) : buscarOnline(a, consulta);
+        const online = encontradas.length ? [...new Set(encontradas.flatMap((c) => versionOnline(a, c) ?? []))] : buscarOnline(a, consulta);
         if (!encontradas.length && !online.length && !pideOnline) {
           const enCosta = buscarCarrera(a, consulta, 5, true).map((c) => `${c.codigo} ${c.carrera}`).join('; ');
           throw new ErrorDeUso(`No encontré "${consulta}" en la tabla de aranceles (${a.carreras.length} carreras)${enCosta ? ` de Buenos Aires. En Costa Argentina está: ${enCosta}. Para ver esos montos, sumá "costa" en degree` : ''}.`);

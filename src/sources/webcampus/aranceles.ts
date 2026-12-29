@@ -45,7 +45,7 @@ export const MIN_CARRERAS_ARANCEL = 40;
 const VALOR = '(\\d{1,3}(?:\\.\\d{3})+|----)';
 // código (P = Costa Argentina; los V = online se saltean: su fila no trae tres valores), nombre sin
 // dígitos (así nunca se come el código de la fila siguiente) y tres valores.
-const FILA = new RegExp(`(?<![\\d.])(P?\\d{1,5})\\s+([^\\d]{3,120}?)\\s+${VALOR}\\s+${VALOR}\\s+${VALOR}(?![\\d.])`, 'g');
+const FILA = new RegExp(`(?<![\\w.])(P?\\d{1,5})\\s+([^\\d]{3,120}?)\\s+${VALOR}\\s+${VALOR}\\s+${VALOR}(?![\\d.])`, 'g');
 
 const FILA_ONLINE = /(?<![\w.])(V\d{1,4})\s+([^\d]{3,120}?\(ONLINE\))/gi;
 
@@ -71,7 +71,8 @@ export function parseAranceles(texto: string, minimoCarreras = MIN_CARRERAS_ARAN
   // Costa pueden no estar (si están y no se reconocen, se nota abajo, por sus filas); las de Buenos Aires, no.
   for (const [campus, n] of Object.entries(cuantas)) if (n !== CAMPOS.length && (n || campus === 'Buenos Aires')) throw cambioDeFormato(`${n} tablas de ${campus} en vez de ${CAMPOS.length}`);
 
-  // Por campus y código: el mismo código en los dos campus son dos carreras, con montos distintos.
+  // Por campus, código y plan: el mismo código en los dos campus, o con "(Plan Nuevo…)" en el nombre, son filas
+  // de carreras distintas, con otros montos.
   const porCodigo = new Map<string, ArancelCarrera>();
   for (const m of t.matchAll(FILA)) {
     const [, codigo, nombre, a, b, c] = m as unknown as [string, string, string, string, string, string];
@@ -81,7 +82,8 @@ export function parseAranceles(texto: string, minimoCarreras = MIN_CARRERAS_ARAN
     // Una carrera de Costa fuera de sus tablas: no se reconoció el encabezado y los montos irían a otro lugar.
     if (tabla.campus !== 'Costa Argentina' && /^P|\(Costa Argentina\)/.test(`${codigo} ${nombre}`)) throw cambioDeFormato(`${codigo} es de Costa Argentina y no está en sus tablas`);
     const valores: PorTurno = { manana: num(a), tarde: num(b), noche: num(c) };
-    let fila = porCodigo.get(`${tabla.campus} ${codigo}`);
+    const clave = `${tabla.campus} ${codigo} ${nombre.match(/\(Plan [^)]*\)/i)?.[0] ?? ''}`;
+    let fila = porCodigo.get(clave);
     if (!fila) {
       fila = {
         codigo,
@@ -92,9 +94,9 @@ export function parseAranceles(texto: string, minimoCarreras = MIN_CARRERAS_ARAN
         cuotaMensual5Materias: null,
         cuotaMensualPorMateria: null,
       };
-      porCodigo.set(`${tabla.campus} ${codigo}`, fila);
+      porCodigo.set(clave, fila);
     }
-    fila[tabla.campo] ??= valores; // una segunda fila en la misma tabla es otra variante del plan
+    fila[tabla.campo] ??= valores;
   }
   const carreras = [...porCodigo.values()];
   if (carreras.length < minimoCarreras) {
