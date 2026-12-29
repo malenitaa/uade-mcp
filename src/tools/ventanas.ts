@@ -37,11 +37,11 @@ function seContradice(v: VentanaInscripcion, ahora: number): boolean {
 // lectura no se puede dar por buena tres horas (#190).
 const CONTRADICTORIA = 60 * 1000;
 
-// Cuánto vale una lectura hecha en `leido`: hasta la próxima apertura o cierre, o un minuto si contradice a las fechas.
+// Cuánto vale una lectura hecha en `leido`: hasta la próxima apertura o cierre, y no más de un minuto si contradice a las fechas.
 export function hastaLaProximaFecha(ventanas: VentanaInscripcion[], leido: number): number {
-  if (ventanas.some((v) => seContradice(v, leido))) return CONTRADICTORIA;
   const proximas = ventanas.flatMap((v) => Object.values(fechas(v))).filter((t): t is number => t !== null && t > leido);
-  return Math.min(...proximas) - leido; // sin fechas por delante: Infinity, y vale el plazo de siempre
+  const tope = ventanas.some((v) => seContradice(v, leido)) ? CONTRADICTORIA : Infinity;
+  return Math.min(Math.min(...proximas) - leido, tope); // sin fechas por delante ni contradicción: Infinity, y vale el plazo de siempre
 }
 
 // La ventana como está en `ahora`, a partir de una lectura hecha en `leido`. Si desde entonces abrió

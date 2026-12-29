@@ -134,6 +134,22 @@ describe('cuando el sitio contradice a las fechas', () => {
     expect(estado.pedidos).toBe(2);
   });
 
+  it('una que se contradice no hace esperar a otra que abre antes de que pase el minuto: se relee y viene con su link', async () => {
+    empezar('2027-02-10T11:59:40-03:00');
+    const estado = { pedidos: 0 };
+    const base = { sede: null, tipo: 'inscripcion', hasta: '2027-02-12T18:00' };
+    const insc = { ventanas: async () => {
+      estado.pedidos++;
+      const abrio = Date.now() >= ABRE;
+      return [{ ...base, nombre: 'Atrasada', abierta: false, desde: '2027-02-01T12:00' }, { ...base, nombre: 'Verano', abierta: abrio, desde: '2027-02-10T12:00', ...(abrio && { link: 'https://inscripcionespia.uade.edu.ar/x?param=F' }) }];
+    } };
+    const { leerVentanas } = await import('../src/tools/ventanas.js');
+    await leerVentanas(insc as never);
+    ahora('2027-02-10T12:00:05-03:00');
+    const verano = (await leerVentanas(insc as never)).ventanas[1]!;
+    expect([estado.pedidos, verano.abierta, Boolean(verano.link)]).toEqual([2, true, true]);
+  });
+
   it.each([['sin fecha de cierre', { hasta: null }], ['sin fecha de apertura', { desde: null }], ['sin ninguna', { desde: null, hasta: null }]])('%s no se sabe si contradice: no avisa y vale el plazo de siempre', async (_n, fechas) => {
     empezar('2027-02-10T13:00:00-03:00');
     const { estado, consultar } = await sitio(false, fechas);
