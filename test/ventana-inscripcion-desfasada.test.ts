@@ -91,6 +91,58 @@ describe('con la copia vigente', () => {
   });
 });
 
+// #190: a la hora justa, el sitio puede tardar en ponerse al día o el reloj de la compu estar adelantado.
+describe('cuando el sitio contradice a las fechas', () => {
+  const CERRADA_TODAVIA = /"Asignaturas 1er Cuatrimestre 2027" figura cerrada.*10\/02\/2027 12:00.*ya debería estar abierta/;
+  const ABIERTA_TODAVIA = /"Asignaturas 1er Cuatrimestre 2027" figura abierta.*ya debería estar cerrada/;
+  async function sitio(abierta: boolean, fechas: Record<string, string | null> = {}) {
+    const estado = { pedidos: 0, abierta };
+    const insc = { ventanas: async () => { estado.pedidos++; return [{ sede: null, nombre: 'Asignaturas 1er Cuatrimestre 2027', tipo: 'inscripcion', abierta: estado.abierta, desde: '2027-02-10T12:00', hasta: '2027-02-12T18:00', ...fechas }]; } };
+    const { server, tools } = servidorFalso();
+    (await import('../src/tools/inscripciones.js')).registerInscripcionesTools(server, PERMISOS, {} as never, insc as never);
+    const consultar = async (cuando: string) => { ahora(cuando); const r = JSON.parse(texto(await tools.uade_enrollment_windows!({}))); return { abierta: r.ventanas[0].abierta as boolean, aviso: r.aviso as string | undefined }; };
+    return { estado, consultar };
+  }
+
+  it('abrió hace segundos y el sitio dice cerrada: lo avisa, y al minuto vuelve a pedir', async () => {
+    empezar('2027-02-10T12:00:05-03:00');
+    const { estado, consultar } = await sitio(false);
+    const r = await consultar('2027-02-10T12:00:05-03:00');
+    expect(r.abierta).toBe(false);
+    expect(r.aviso).toMatch(CERRADA_TODAVIA);
+    await consultar('2027-02-10T12:00:50-03:00');
+    expect(estado.pedidos).toBe(1); // dentro del minuto sale de la copia
+    estado.abierta = true;
+    expect(await consultar('2027-02-10T12:01:10-03:00')).toEqual({ abierta: true, aviso: undefined });
+    await consultar('2027-02-10T14:00:00-03:00');
+    expect(estado.pedidos).toBe(2); // ya coincide: vale el plazo de siempre
+  });
+
+  it('cerró hace segundos y el sitio dice abierta: lo mismo', async () => {
+    empezar('2027-02-12T18:00:05-03:00');
+    const { estado, consultar } = await sitio(true);
+    expect((await consultar('2027-02-12T18:00:05-03:00')).aviso).toMatch(ABIERTA_TODAVIA);
+    estado.abierta = false;
+    expect(await consultar('2027-02-12T18:01:10-03:00')).toEqual({ abierta: false, aviso: undefined });
+  });
+
+  it('el sitio la muestra abierta antes de hora: también', async () => {
+    empezar('2027-02-10T11:00:00-03:00');
+    const { estado, consultar } = await sitio(true);
+    expect((await consultar('2027-02-10T11:00:00-03:00')).aviso).toMatch(/todavía no debería estar abierta/);
+    await consultar('2027-02-10T11:01:10-03:00');
+    expect(estado.pedidos).toBe(2);
+  });
+
+  it.each([['sin fecha de cierre', { hasta: null }], ['sin fecha de apertura', { desde: null }], ['sin ninguna', { desde: null, hasta: null }]])('%s no se sabe si contradice: no avisa y vale el plazo de siempre', async (_n, fechas) => {
+    empezar('2027-02-10T13:00:00-03:00');
+    const { estado, consultar } = await sitio(false, fechas);
+    expect((await consultar('2027-02-10T13:00:00-03:00')).aviso).toBeUndefined();
+    await consultar('2027-02-10T13:05:00-03:00');
+    expect(estado.pedidos).toBe(1);
+  });
+});
+
 // Leído el 01/03/2030 a las 07:00 de Argentina; después la sesión vence y las ventanas no se pueden releer.
 const VENTANA = { sede: null, nombre: 'Inscripción 1er cuatrimestre', tipo: 'inscripcion', abierta: true, desde: '2030-02-25', hasta: '2030-03-05T18:00', link: 'https://inscripcionespia.uade.edu.ar/x?param=F' };
 const CLASE = { clase: '3376', codigo: '9.9.102', materia: 'MATERIA', sede: 'CENTRO', turno: 'NOCHE', dias: ['L'], horario: '18:30', desde: '2030-03-10', hasta: '2030-07-10' };
