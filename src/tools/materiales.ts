@@ -15,6 +15,7 @@ import { SIN_CONTENIDO } from '../sources/docs/legible.js';
 import { SharePointClient, type EntradaSP } from '../sources/sharepoint/index.js';
 import { WebCampus } from '../sources/webcampus/index.js';
 import { untrusted } from '../untrusted.js';
+import { buscarAula } from './aula.js';
 import { CON_IMAGENES, READ_ONLY, run } from './common.js';
 
 const LIBRERIAS = ['Materiales de clase', 'Class Materials'];
@@ -115,10 +116,7 @@ export function registerMaterialesTools(
 ): void {
   // Devuelve la ruta raíz de "Materiales de clase" de la materia (probando ambos nombres).
   async function raiz(idAula: string): Promise<{ root: string; materia: string }> {
-    const { value: cur } = await cache.get('cursada:', TTL.corto, () => wc.cursada());
-    const aulas = cur.aulas;
-    const aula = aulas.find((a) => a.idAula === idAula);
-    if (!aula) throw new ErrorDeUso(`No encontré el aula ${idAula} en tus cursos.`);
+    const aula = await buscarAula(wc, idAula);
     const site = siteDeLink(aula.links.apuntesTeams) ?? siteDeLink(aula.links.apuntesMateria);
     if (!site) throw new ErrorDeUso(`La materia "${aula.materia}" no tiene apuntes de Teams enlazados en WebCampus.`);
     // Solo un código de error de SharePoint habilita a probar el otro nombre; la sesión vencida o la falta
