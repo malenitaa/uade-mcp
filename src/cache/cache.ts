@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { Entry } from '@napi-rs/keyring';
 import { configDir } from '../auth/permissions.js';
 import { alTaparError } from '../report/contexto.js';
+import { ArchivoDanadoError } from '../sources/docs/danado.js';
 
 const HORA = 60 * 60 * 1000;
 export const TTL = {
@@ -41,7 +42,7 @@ function motivoDe(err: unknown): { motivo: string; delMcp: boolean } {
   const e = err instanceof Error ? err : new Error();
   if (e.name === 'SessionExpiredError') return { motivo: 'sesión vencida', delMcp: false };
   if (e.name === 'PageChangedError') return { motivo: 'UADE cambió la página y el MCP todavía no la sabe leer', delMcp: true };
-  if ([TypeError, ReferenceError, RangeError, SyntaxError].some((T) => e instanceof T)) return { motivo: 'el MCP no pudo leer la respuesta', delMcp: true };
+  if ([TypeError, ReferenceError, RangeError, SyntaxError, ArchivoDanadoError].some((T) => e instanceof T)) return { motivo: 'el MCP no pudo leer la respuesta', delMcp: true };
   return { motivo: 'UADE no respondió', delMcp: false };
 }
 

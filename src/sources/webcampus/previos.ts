@@ -3,7 +3,7 @@
 import * as cheerio from 'cheerio';
 import { Unzip, UnzipInflate } from 'fflate';
 import readXlsxFile, { type SheetData } from 'read-excel-file/node';
-import { archivoDanado } from '../docs/danado.js';
+import { ArchivoDanadoError } from '../docs/danado.js';
 import { coincideNombre } from './nombres.js';
 import { parseFecha } from './parse.js';
 import { MATERIA } from '../../codigos.js';
@@ -159,7 +159,7 @@ export function assertXlsxRazonable(bytes: Uint8Array, que = 'El Excel de exáme
 export async function hojasDeXlsx(bytes: Uint8Array, que?: string, topes = TOPES_EXCEL): Promise<{ nombre: string; filas: SheetData }[]> {
   assertXlsxRazonable(bytes, que, topes);
   // Siempre Buffer: a read-excel-file un string le indica una ruta de archivo.
-  const hojas = await readXlsxFile(Buffer.from(bytes)).catch((err: unknown) => { throw archivoDanado(err); });
+  const hojas = await readXlsxFile(Buffer.from(bytes)).catch((err: unknown) => { throw new ArchivoDanadoError(err); });
   // Una hoja que es solo un gráfico viene sin datos.
   return hojas.map((h) => ({ nombre: h.sheet, filas: h.data ?? [] }));
 }

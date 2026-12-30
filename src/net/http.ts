@@ -38,7 +38,9 @@ export interface SafeResponse {
 // clasifican por él) y el error entero en `cause`.
 function errorDeRed(err: unknown, host: string): unknown {
   if (!(err instanceof Error)) return err;
-  const mensaje = err.name === 'TimeoutError' ? `${host} tardó demasiado en responder. Puede estar lento o caído: probá de nuevo en unos minutos.`
+  // Node corta por su cuenta a los 10 segundos si no logra conectar, y lo dice solo en la causa.
+  const demora = err.name === 'TimeoutError' || (err.cause as { code?: string } | undefined)?.code === 'UND_ERR_CONNECT_TIMEOUT';
+  const mensaje = demora ? `${host} tardó demasiado en responder. Puede estar lento o caído: probá de nuevo en unos minutos.`
     : err instanceof TypeError && /^(fetch failed|terminated)$/.test(err.message) ? `No se pudo completar la conexión con ${host}. Fijate si tenés internet; si anda, puede estar caído el sitio: probá de nuevo en unos minutos.`
     : null;
   return mensaje ? Object.assign(new Error(mensaje, { cause: err }), { name: err.name }) : err;

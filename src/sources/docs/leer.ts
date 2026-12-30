@@ -7,7 +7,7 @@ import { read as leerXls, utils as xlsUtils, type WorkBook, type WorkSheet } fro
 import { leerPdf } from '../calendario/index.js';
 import { hojasDeXlsx, MAX_DESCOMPRIMIDO, textoDeCelda } from '../webcampus/previos.js';
 import { ErrorDeUso } from '../../error-de-uso.js';
-import { archivoDanado } from './danado.js';
+import { ArchivoDanadoError } from './danado.js';
 import { textoOImagenes, type PdfLegible } from './legible.js';
 import { aBase64 } from './pdf-imagenes.js';
 
@@ -46,7 +46,7 @@ function partesDeZip(bytes: Uint8Array, filtro: RegExp): string[] {
   try {
     unzip.push(bytes, true);
   } catch (err) {
-    throw total > MAX_DESCOMPRIMIDO ? err : archivoDanado(err);
+    throw total > MAX_DESCOMPRIMIDO ? err : new ArchivoDanadoError(err);
   }
   // slideN.xml en orden numérico; document.xml es único.
   partes.sort((a, b) => a.nombre.localeCompare(b.nombre, undefined, { numeric: true }));
@@ -159,14 +159,14 @@ export async function leerDocumento(nombre: string, bytes: Uint8Array): Promise<
   } else if (ext === 'xlsx' || (ext === 'xls' && bytes[0] === 0x50 && bytes[1] === 0x4b)) { // "PK": es un .xlsx, diga lo que diga el nombre
     ({ texto, recortado } = textoDeHojas(await hojasDeXlsx(bytes, 'El Excel')));
   } else if (ext === 'doc') {
-    const doc = await new WordExtractor().extract(Buffer.from(bytes)).catch((err: unknown) => { throw archivoDanado(err); });
+    const doc = await new WordExtractor().extract(Buffer.from(bytes)).catch((err: unknown) => { throw new ArchivoDanadoError(err); });
     texto = doc.getBody();
   } else if (ext === 'xls') {
     let libro: WorkBook;
     try {
       libro = leerXls(bytes, { type: 'array' });
     } catch (err) {
-      throw archivoDanado(err);
+      throw new ArchivoDanadoError(err);
     }
     ({ texto, recortado } = textoDeHojas(libro.SheetNames.map((nombre) => ({ nombre, filas: filasDeXls(libro.Sheets[nombre]!) }))));
   } else {
@@ -201,18 +201,18 @@ export async function leerArchivo(nombre: string, bytes: Uint8Array): Promise<Pd
   }
   const esPdf = bytes[0] === 0x25 && bytes[1] === 0x50; // "%P"
   if (esPdf || /\.pdf$/i.test(nombre)) {
-    const { texto, recortado } = await leerDocumento('archivo.pdf', bytes).catch((err: Error) => { throw new ErrorDeUso(`No pude leer ${nombre}: ${err.message}`); });
+    const { texto, recortado } = await leerDocumento('archivo.pdf', bytes).catch((err: Error) => { throw new ErrorDeUso(`No pude leer ${nombre}: ${err.message}`, { cause: err }); });
     return { ...(await textoOImagenes(texto, bytes)), ...(recortado ? { recortado } : {}) };
   }
   const candidatos = tipoLegible(nombre) ? [nombre] : bytes[0] === 0x50 && bytes[1] === 0x4b ? ['archivo.xlsx', 'archivo.docx', 'archivo.pptx'] : ['archivo.txt'];
-  let ultimo = '';
+  let ultimo: Error | undefined;
   for (const c of candidatos) {
     try {
       const r = await leerDocumento(c, bytes);
       if (r.texto.trim()) return r.recortado ? r : { texto: r.texto };
     } catch (err) {
-      ultimo = (err as Error).message;
+      ultimo = err as Error;
     }
   }
-  throw new ErrorDeUso(`No pude leer ${nombre}${ultimo ? `: ${ultimo}` : ''}.`);
+  throw new ErrorDeUso(`No pude leer ${nombre}${ultimo ? `: ${ultimo.message}` : ''}.`, { cause: ultimo });
 }

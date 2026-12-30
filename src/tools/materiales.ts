@@ -195,7 +195,7 @@ export function registerMaterialesTools(
         // pudo leer es un error que lo dice, nunca un texto vacío.
         const copia = 'Si querés una copia, pedila con webcampus_save_material (la guarda en Downloads/uade-mcp).';
         const { texto, imagenes, recortado = false } = await leerArchivo(file.nombre, bytes).catch((err: Error) => {
-          throw err instanceof ErrorDeUso ? new ErrorDeUso(`${err.message.replace(/\.$/, '')}. ${copia}`) : err;
+          throw err instanceof ErrorDeUso ? new ErrorDeUso(`${err.message.replace(/\.$/, '')}. ${copia}`, { cause: err.cause }) : err;
         });
         if (!imagenes?.length && texto.startsWith(SIN_CONTENIDO)) throw new ErrorDeUso(`No pude leer ${file.nombre}: no salió ni texto ni imágenes. ${copia}`);
         return { materia, archivo: file.nombre, recortado, texto: untrusted(file.nombre, texto), [CON_IMAGENES]: imagenes };

@@ -9,8 +9,16 @@ const texto = (t: string) => new TextEncoder().encode(t);
 // Un .docx con el contenido comprimido dañado: el zip se abre, la parte de adentro no.
 const docxRoto = zipSync({ 'word/document.xml': texto('<w:t>hola</w:t>'.repeat(200)) });
 docxRoto.fill(0xff, 47, 60);
+// Un PDF que abre, con una segunda página que no existe.
+const paginaRota = texto(`%PDF-1.4
+1 0 obj <</Type /Catalog /Pages 2 0 R>> endobj
+2 0 obj <</Type /Pages /Count 2 /Kids [3 0 R 4 0 R]>> endobj
+3 0 obj <</Type /Page /Parent 2 0 R /MediaBox [0 0 100 100]>> endobj
+trailer <</Root 1 0 R>>
+%%EOF`);
 const ARCHIVOS: Record<string, Uint8Array> = {
   'roto.pdf': texto('esto no es un pdf'),
+  'pagina-rota.pdf': paginaRota,
   'caso.xls': texto('<html>login</html>'),
   'viejo.doc': texto('no es un doc'),
   'roto.docx': docxRoto,
@@ -60,6 +68,11 @@ describe('la red', () => {
     expect(await pedir(f)).toBe('www.webcampus.uade.edu.ar tardó demasiado en responder. Puede estar lento o caído: probá de nuevo en unos minutos.');
   });
 
+  it('Node corta antes, al intentar conectar: también es una demora', async () => {
+    const cause = Object.assign(new Error('Connect Timeout Error'), { name: 'ConnectTimeoutError', code: 'UND_ERR_CONNECT_TIMEOUT' });
+    expect(await pedir(() => { throw new TypeError('fetch failed', { cause }); })).toMatch(/tardó demasiado en responder/);
+  });
+
   it.each([
     ['no hay conexión', () => { throw new TypeError('fetch failed'); }],
     ['se corta a la mitad', aMitad(new TypeError('terminated'))],
@@ -76,5 +89,33 @@ describe('la red', () => {
       expect(err!.cause).toBe(original);
       expect(armarReporte(err!, 't').tipo).toBe(original.name);
     }
+  });
+});
+
+describe('un archivo dañado, por dentro', () => {
+  const falla = (p: Promise<unknown>) => p.then(() => { throw new Error('tenía que fallar'); }, (e: Error) => e);
+
+  it.each(Object.keys(ARCHIVOS))('%s: el error original llega en `cause` hasta quien lee el apunte', async (nombre) => {
+    const { leerArchivo } = await import('../src/sources/docs/leer.js');
+    const err = await falla(leerArchivo(nombre, ARCHIVOS[nombre]!));
+    expect(err.name).toBe('ErrorDeUso');
+    expect(((err.cause as Error).cause as Error).message).toBeTruthy();
+  });
+
+  it('el reporte lleva el tipo que puso la librería', async () => {
+    const { leerPdf } = await import('../src/sources/calendario/index.js');
+    const { armarReporte } = await import('../src/report/errores.js');
+    expect(armarReporte(await falla(leerPdf(ARCHIVOS['roto.pdf']!)), 't').tipo).toBe('InvalidPDFException');
+  });
+
+  it('con una copia guardada, no dice que UADE no respondió: respondió, y lo que falló es leerlo', async () => {
+    const { Cache } = await import('../src/cache/cache.js');
+    const { leerPdf } = await import('../src/sources/calendario/index.js');
+    let ahora = 0;
+    const c = new Cache(undefined, undefined, true, () => ahora);
+    await c.get('programa:prueba', 1, async () => 'viejo');
+    ahora = 2;
+    const r = await c.get<unknown>('programa:prueba', 1, () => leerPdf(ARCHIVOS['roto.pdf']!));
+    expect(r).toEqual({ value: 'viejo', actualizado: '1970-01-01T00:00:00.000Z (copia guardada, no se pudo actualizar: el MCP no pudo leer la respuesta)' });
   });
 });
