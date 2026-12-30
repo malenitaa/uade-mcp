@@ -40,7 +40,7 @@ sin secretos ni datos personales (solo valores ficticios de tests); licencias MI
 | L1 | Otro programa local puede leer el llavero sin aviso | ⚠️ Aceptado: inherente a un MCP local; documentado | `SECURITY.md` | — |
 | L2 | La lista negra no veía el control de los postbacks | ✅ Corregido | `net/session.ts` | `auditoria.test.ts` L2 |
 | L3 | Body y headers seguían redirecciones a otro host | ✅ Corregido | `net/http.ts` | `auditoria.test.ts` L3 |
-| L4 | PDFs sin tope de páginas | ✅ Corregido: tope de 80 páginas (además de 10 MB y 20 s por pedido) | `calendario/index.ts` | — |
+| L4 | PDFs sin tope de páginas | ✅ Corregido: tope de 80 páginas (además de 10 MB por respuesta y 20 s por salto) | `calendario/index.ts` | — |
 | L5 | `permitir` aceptaba la confirmación por tubería | ✅ Corregido: exige terminal interactiva | `cli/index.ts` | — |
 | L6 | Datos personales en URLs (cuerpo del borrador, historial en el link de Plan UADE) | ⚠️ Aceptado: es como funcionan esas dos integraciones; el `#` no viaja al servidor; documentado | — | — |
 | L7 | `fflate` usada sin declarar | ✅ Corregido | `package.json` | — |
