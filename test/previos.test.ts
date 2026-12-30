@@ -47,6 +47,15 @@ describe('exámenes previos', () => {
     expect(coincide(g, 'gestion de proyectos')).toBe(false);
   });
 
+  it.each(['A confirmar', 'A confirmar.', 'A CONFIRMAR.'])('"%s" no es un docente (#237)', async (docentes) => {
+    const t = (value: string) => ({ value });
+    const buf: Buffer = await (writeXlsxFile([
+      ['CÓDIGO', 'MATERIA', 'FECHA', 'DOCENTES'].map(t),
+      [t('9.9.101'), t('MATERIA UNO'), t('03/12/2030'), t(docentes)],
+    ] as never) as unknown as { toBuffer(): Promise<Buffer> }).toBuffer();
+    expect((await parsePreviosXlsx(new Uint8Array(buf)))[0]!.docentes).toEqual([]);
+  });
+
   it('encuentra la novedad y su adjunto, y rechaza rutas raras', () => {
     expect(parseLinksNovedades(readFileSync(new URL('./fixtures/webcampus/cursada.html', import.meta.url), 'utf8'))).toEqual([]);
     expect(parseLinksNovedades('<a href="MiContenido\\Novedades.aspx?Id=123&EsDC=False">x</a><a href="Novedades.aspx?Id=123">y</a>')).toEqual(['123']);

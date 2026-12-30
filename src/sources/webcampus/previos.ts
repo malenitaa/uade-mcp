@@ -197,7 +197,7 @@ function examenesDeHoja(rows: SheetData): ExamenPrevio[] | null {
       hora: get(c.hora).replace(/\s*-\s*$/, '') || null,
       aula: get(c.aula) || null,
       clase: get(c.clase) || null,
-      docentes: !docentes || /^a confirmar$/i.test(docentes) ? [] : docentes.split(';').map((d) => d.trim()).filter(Boolean),
+      docentes: !docentes || /^a confirmar\.?$/i.test(docentes) ? [] : docentes.split(';').map((d) => d.trim()).filter(Boolean),
     });
   }
   return out;
