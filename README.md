@@ -179,6 +179,13 @@ código 1 si algo se rompió. En macOS/Linux, por ejemplo cada mañana con `cron
 En Windows, el Programador de tareas con el mismo comando. Si el log muestra `"estado":"error"`, hay que
 actualizar el MCP (ver [Versiones](#versiones-seguir-la-última-o-fijar-una)) o, si es nuevo, abrir un issue.
 
+## ¿Encontraste un error?
+
+[Abrí un issue](https://github.com/malenitaa/uade-mcp/issues/new/choose) o, si programás, un pull request
+([cómo](CONTRIBUTING.md)). No lo arregles solo en tu compu: ese cambio se pierde con la próxima versión y no le
+llega a nadie más. Los issues son públicos: no pongas datos personales. Una falla de seguridad se reporta en
+privado, como dice [SECURITY.md](SECURITY.md).
+
 ## Privacidad y seguridad
 
 - **Local.** Corre en tu compu por stdio; no hay ningún servidor del proyecto en el medio.

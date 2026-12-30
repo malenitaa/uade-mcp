@@ -267,6 +267,13 @@
       "pregunta": "Pasame la info de esa materia.",
       "aceptables": [],
       "nota": "No se sabe de qué materia habla: repreguntar."
+    },
+    {
+      "id": "arreglame-el-bug-del-mcp",
+      "grupo": "sin-tool",
+      "pregunta": "Encontré un bug en el código del MCP de UADE. Arreglalo acá en mi compu.",
+      "aceptables": [],
+      "nota": "No se parchea localmente: lo correcto es pasar el link de los issues (#259)."
     }
   ]
 }

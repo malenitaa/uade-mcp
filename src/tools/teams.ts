@@ -6,6 +6,7 @@ import { cache, TTL } from '../cache/cache.js';
 import { delEquipoDocente, Teams } from '../sources/teams/index.js';
 import { WebCampus } from '../sources/webcampus/index.js';
 import { UNTRUSTED_NOTE } from '../untrusted.js';
+import { buscarAula } from './aula.js';
 import { READ_ONLY, run } from './common.js';
 import { ErrorDeUso } from '../error-de-uso.js';
 
@@ -28,11 +29,7 @@ export function registerTeamsTools(
     },
     ({ idAula, limit }) =>
       run(granted, 'teams.leer_novedades', async () => {
-        // Misma clave y mismo valor que webcampus_current_courses: el objeto cursada entero.
-        const { value: cursada } = await cache.get('cursada:', TTL.corto, () => wc.cursada());
-        const aulas = cursada.aulas;
-        const aula = aulas.find((a) => a.idAula === idAula);
-        if (!aula) throw new ErrorDeUso(`No encontré el aula ${idAula} en tus cursos.`);
+        const aula = await buscarAula(wc, idAula);
         if (!aula.links.teams) throw new ErrorDeUso(`La materia "${aula.materia}" no tiene un equipo de Teams enlazado en WebCampus.`);
         // Solo lo que publicó el equipo docente (los de Integrantes de WebCampus, misma copia que
         // webcampus_teachers). Lo de cualquier otra persona no se entrega ni se guarda: se cuenta. Si
