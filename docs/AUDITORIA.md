@@ -40,7 +40,7 @@ sin secretos ni datos personales (solo valores ficticios de tests); licencias MI
 | L1 | Otro programa local puede leer el llavero sin aviso | ⚠️ Aceptado: inherente a un MCP local; documentado | `SECURITY.md` | — |
 | L2 | La lista negra no veía el control de los postbacks | ✅ Corregido | `net/session.ts` | `auditoria.test.ts` L2 |
 | L3 | Body y headers seguían redirecciones a otro host | ✅ Corregido | `net/http.ts` | `auditoria.test.ts` L3 |
-| L4 | PDFs sin tope de páginas | ✅ Corregido: tope de 80 páginas (además de 10 MB y 20 s por pedido) | `calendario/index.ts` | — |
+| L4 | PDFs sin tope de páginas | ✅ Corregido: tope de 80 páginas (además de 10 MB por respuesta y 20 s por salto) | `calendario/index.ts` | — |
 | L5 | `permitir` aceptaba la confirmación por tubería | ✅ Corregido: exige terminal interactiva | `cli/index.ts` | — |
 | L6 | Datos personales en URLs (cuerpo del borrador, historial en el link de Plan UADE) | ⚠️ Aceptado: es como funcionan esas dos integraciones; el `#` no viaja al servidor; documentado | — | — |
 | L7 | `fflate` usada sin declarar | ✅ Corregido | `package.json` | — |
@@ -220,7 +220,7 @@ igual para todos los alumnos. Mismo host, mismo permiso (`webcampus.leer`), sin 
 | **La redirección solo se acepta dentro de WebCampus:** el PDF se lee solo si la URL final es `www.webcampus.uade.edu.ar/Programas/*.pdf` y los bytes empiezan con `%PDF`. Un salto a otro host lo sigue `safeFetch` solo si está en la allowlist y **sin cookies** (van solo al origen), y después se rechaza sin leerlo | `sources/webcampus/programas.ts`, `net/http.ts` | `programas.test.ts` |
 | El PDF pasa por `leerPdf` (topes de 80 páginas y 10 MB) y por el camino común de la 0.6.4, `textoOImagenes` (texto, fotos o páginas dibujadas con los topes de `pdf-paginas.ts`). Texto de terceros: el resultado lleva el aviso de `UNTRUSTED_NOTE` | `sources/webcampus/programas.ts`, `sources/docs/legible.ts`, `tools/webcampus.ts` | `programas.test.ts` |
 | Por nombre se busca solo en el historial propio (misma copia local que `webcampus_transcript`); si coincide con varias materias, error de uso con la lista para que el modelo repregunte | `tools/webcampus.ts` | `programas.test.ts` |
-| Copia local cifrada con TTL nuevo de 30 días (`TTL.mes`, clave `programa:<código>:<modalidad>`); `uade_refresh` la borra como al resto. Un programa no tiene datos personales | `cache/cache.ts` | — |
+| Copia local cifrada con TTL nuevo de 30 días (`TTL.mes`, clave `programa:<código>:<modalidad>`); `uade_refresh` la vence como al resto. Un programa no tiene datos personales | `cache/cache.ts` | — |
 | Salida acotada: sin `query`, hasta 20.000 caracteres con aviso de recorte (medidos: 10.000 a 16.500); con `query`, solo las secciones del programa que la mencionan | `tools/webcampus.ts` | `programas.test.ts` |
 | Una línea nueva en las instructions: "qué entra en un parcial / bibliografía / cómo se aprueba" va directo a `webcampus_course_program` (sin ella, el eval mostraba que los modelos pedían primero `webcampus_current_courses`) | `index.ts` | eval |
 | `doctor` lee el programa de una materia del historial y dice solo largo y si hay fecha (no imprime el código ni el nombre) | `cli/doctor.ts` | `doctor.test.ts` |

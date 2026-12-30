@@ -82,16 +82,22 @@ export function setRenovador(fn: (() => Promise<boolean>) | null): void {
 
 // Un intento que no alcanzó (Microsoft pide la clave: hace falta la ventana) espera hasta 45 s, y el
 // siguiente va a fallar igual. Una pregunta son varios pedidos y a veces varias tools seguidas: durante
-// dos minutos los demás informan la sesión vencida sin volver a esperar. uade_login no pasa por acá.
+// dos minutos los demás informan la sesión vencida sin volver a esperar, y uade_login abre la ventana directamente.
 const RECUERDO_MS = 2 * 60 * 1000;
 let falloEn: number | null = null;
 export function olvidarRenovacionFallida(): void {
   falloEn = null;
 }
+export function recordarRenovacionFallida(): void {
+  falloEn = Date.now();
+}
+export function renovacionFallidaReciente(): boolean {
+  return falloEn !== null && Date.now() - falloEn < RECUERDO_MS;
+}
 
 // Para sitios que no avisan la sesión vencida con un redirect (Inscripciones responde 500).
 export async function renovarSesion(): Promise<boolean> {
-  if (!renovador || ventanaDeLogin !== 'cerrada' || (falloEn !== null && Date.now() - falloEn < RECUERDO_MS)) return false;
+  if (!renovador || ventanaDeLogin !== 'cerrada' || renovacionFallidaReciente()) return false;
   const ok = await renovador().catch(() => false);
   falloEn = ok ? null : Date.now();
   return ok;

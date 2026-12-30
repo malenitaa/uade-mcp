@@ -103,7 +103,7 @@ describe('e2e: una tool de cada grupo', () => {
     const copia = await s.llamar('webcampus_terms');
     expect(s.pedidos.length).toBe(antes); // segunda vez: sale de la copia local, no de UADE
     const r = await s.llamar('uade_refresh', { topic: 'todo' });
-    expect(r.texto).toMatch(/^Listo: descarté \d+ datos guardados\./);
+    expect(r.texto).toMatch(/^Listo: marqué \d+ datos guardados como viejos\./);
     const fresca = await s.llamar('webcampus_terms');
     expect(s.pedidos.length).toBeGreaterThan(antes);
     expect(fresca.data.periodos).toEqual(copia.data.periodos);
