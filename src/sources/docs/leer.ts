@@ -3,10 +3,11 @@
 // Todo en memoria. Los Casos de UADE suelen venir en .doc/.xls viejos, por eso se soportan.
 import { Unzip, UnzipInflate } from 'fflate';
 import WordExtractor from 'word-extractor';
-import { read as leerXls, utils as xlsUtils, type WorkSheet } from 'xlsx';
+import { read as leerXls, utils as xlsUtils, type WorkBook, type WorkSheet } from 'xlsx';
 import { leerPdf } from '../calendario/index.js';
 import { hojasDeXlsx, MAX_DESCOMPRIMIDO, textoDeCelda } from '../webcampus/previos.js';
 import { ErrorDeUso } from '../../error-de-uso.js';
+import { archivoDanado } from './danado.js';
 import { textoOImagenes, type PdfLegible } from './legible.js';
 import { aBase64 } from './pdf-imagenes.js';
 
@@ -42,7 +43,11 @@ function partesDeZip(bytes: Uint8Array, filtro: RegExp): string[] {
     file.start();
   });
   unzip.register(UnzipInflate);
-  unzip.push(bytes, true);
+  try {
+    unzip.push(bytes, true);
+  } catch (err) {
+    throw total > MAX_DESCOMPRIMIDO ? err : archivoDanado(err);
+  }
   // slideN.xml en orden numérico; document.xml es único.
   partes.sort((a, b) => a.nombre.localeCompare(b.nombre, undefined, { numeric: true }));
   return partes.map((p) => new TextDecoder().decode(p.data));
@@ -154,10 +159,15 @@ export async function leerDocumento(nombre: string, bytes: Uint8Array): Promise<
   } else if (ext === 'xlsx' || (ext === 'xls' && bytes[0] === 0x50 && bytes[1] === 0x4b)) { // "PK": es un .xlsx, diga lo que diga el nombre
     ({ texto, recortado } = textoDeHojas(await hojasDeXlsx(bytes, 'El Excel')));
   } else if (ext === 'doc') {
-    const doc = await new WordExtractor().extract(Buffer.from(bytes));
+    const doc = await new WordExtractor().extract(Buffer.from(bytes)).catch((err: unknown) => { throw archivoDanado(err); });
     texto = doc.getBody();
   } else if (ext === 'xls') {
-    const libro = leerXls(bytes, { type: 'array' });
+    let libro: WorkBook;
+    try {
+      libro = leerXls(bytes, { type: 'array' });
+    } catch (err) {
+      throw archivoDanado(err);
+    }
     ({ texto, recortado } = textoDeHojas(libro.SheetNames.map((nombre) => ({ nombre, filas: filasDeXls(libro.Sheets[nombre]!) }))));
   } else {
     throw new Error(`No puedo leer el texto de un ".${ext}". Pedí guardarlo en Descargas.`);

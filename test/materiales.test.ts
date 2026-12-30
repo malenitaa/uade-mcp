@@ -211,7 +211,7 @@ describe('encontrar la carpeta de materiales', () => {
   });
 
   it('sin red, dice eso y no que la carpeta no existe', async () => {
-    expect(await listar(() => { throw new TypeError('fetch failed'); })).toEqual({ texto: 'fetch failed', isError: true });
+    expect(await listar(() => { throw new TypeError('fetch failed'); })).toEqual({ texto: expect.stringMatching(/^No se pudo completar la conexión con .*sharepoint/), isError: true });
   });
 
   // 404 es lo esperable para una carpeta que no existe, pero no está comprobado contra SharePoint: con

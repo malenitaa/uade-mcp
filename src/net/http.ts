@@ -34,6 +34,16 @@ export interface SafeResponse {
   fueraDelMcp?: boolean;
 }
 
+// Una demora o un corte, dicho para quien pregunta. Conserva el tipo del error original (los reportes
+// clasifican por él) y el error entero en `cause`.
+function errorDeRed(err: unknown, host: string): unknown {
+  if (!(err instanceof Error)) return err;
+  const mensaje = err.name === 'TimeoutError' ? `${host} tardó demasiado en responder. Puede estar lento o caído: probá de nuevo en unos minutos.`
+    : err instanceof TypeError && /^(fetch failed|terminated)$/.test(err.message) ? `No se pudo completar la conexión con ${host}. Fijate si tenés internet; si anda, puede estar caído el sitio: probá de nuevo en unos minutos.`
+    : null;
+  return mensaje ? Object.assign(new Error(mensaje, { cause: err }), { name: err.name }) : err;
+}
+
 export async function safeFetch(rawUrl: string | URL, req: SafeRequest = {}): Promise<SafeResponse> {
   let url = assertAllowed(rawUrl);
   const originHost = url.host;
@@ -55,7 +65,7 @@ export async function safeFetch(rawUrl: string | URL, req: SafeRequest = {}): Pr
       body,
       redirect: 'manual',
       signal: limite ?? AbortSignal.timeout(TIMEOUT_MS),
-    });
+    }).catch((err: unknown) => { throw errorDeRed(err, url.host); });
     if (url.host === originHost) {
       const fresh = res.headers.getSetCookie();
       setCookies.push(...fresh);
@@ -81,7 +91,7 @@ export async function safeFetch(rawUrl: string | URL, req: SafeRequest = {}): Pr
       continue;
     }
 
-    const bytes = await readCapped(res, req.maxBytes ?? MAX_BODY_BYTES);
+    const bytes = await readCapped(res, req.maxBytes ?? MAX_BODY_BYTES).catch((err: unknown) => { throw errorDeRed(err, url.host); });
     return {
       status: res.status,
       url,
