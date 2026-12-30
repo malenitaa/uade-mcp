@@ -163,11 +163,13 @@ export class Cache {
   }
 
   // Lo que empieza con "mcp:" es estado del propio MCP (cuándo preguntó por una versión nueva), no
-  // datos de UADE: descartar la copia local no lo toca; `destroy` (logout) sí.
+  // datos de UADE: refrescar no lo toca; `destroy` (logout) sí.
+  // Vence lo guardado en vez de borrarlo: la próxima consulta lo relee y, si no puede, `get` lo usa de respaldo.
   clear(prefix?: string): number {
     const d = this.load();
+    const ahora = this.now();
     const keys = Object.keys(d).filter((k) => (prefix ? k.startsWith(prefix) : !k.startsWith('mcp:')));
-    for (const k of keys) delete d[k];
+    for (const k of keys) d[k]!.ttl = Math.min(d[k]!.ttl, ahora - d[k]!.at);
     if (this.enabled) this.save();
     return keys.length;
   }

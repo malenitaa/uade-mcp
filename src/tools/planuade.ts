@@ -14,6 +14,7 @@ import { FACULTADES } from '../sources/planuade/planes.js';
 import { WebCampus } from '../sources/webcampus/index.js';
 import { cache, TTL } from '../cache/cache.js';
 import { run } from './common.js';
+import { conAvisos, leido } from './ventanas.js';
 import { conVentana } from './turno-ventana.js';
 import { PLAN } from '../codigos.js';
 import { UNTRUSTED_NOTE } from '../untrusted.js';
@@ -40,7 +41,7 @@ export function registerPlanUadeTools(
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
     ({ plan, faculty, destination, destinationPlan, open: abrir }) =>
-      run(granted, 'webcampus.leer', async () => {
+      run(granted, 'webcampus.leer', () => conAvisos(async (deCopia) => {
         if (destination || destinationPlan) {
           requirePermission(granted, 'pia.leer');
           // Sin la copia local: la simulación es de este momento y las notas tienen que ser las mismas que ve PIA.
@@ -64,7 +65,7 @@ export function registerPlanUadeTools(
             aviso: UNTRUSTED_NOTE,
           };
         }
-        const { value: h } = await cache.get(`historial:${plan ?? ''}`, TTL.dia, () => wc.historial(plan));
+        const h = leido(deCopia, 'el historial sale', await cache.get(`historial:${plan ?? ''}`, TTL.dia, () => wc.historial(plan)));
         const link = buildImportLink(h, faculty);
         const r = link.resumen;
         let abierto = false;
@@ -76,6 +77,6 @@ export function registerPlanUadeTools(
             ? 'Se abrió Plan UADE en tu navegador: revisá lo que va a cambiar y tocá Aceptar.'
             : `Abrí este link en tu navegador (Plan UADE te muestra qué cambia y pide confirmación): ${link.url}`,
         ].join('\n');
-      }),
+      })),
   );
 }
