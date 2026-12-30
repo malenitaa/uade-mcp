@@ -61,6 +61,8 @@ export async function leerPrevios(wc: WebCampus, consulta?: string) {
   return { value, actualizado, historialActualizado };
 }
 
+const AVISO_FECHA_TEXTO = 'Atención: lo que UADE publicó como fecha de alguna mesa no se pudo leer como fecha. Va tal cual en fechaTexto: mostralo así, sin deducir el día, y que la persona lo confirme en WebCampus.';
+
 export function registerWebCampusTools(server: McpServer, granted: ReadonlySet<Permission>, wc = new WebCampus()): void {
   const read = (fn: () => Promise<unknown>) => run(granted, 'webcampus.leer', fn);
 
@@ -149,7 +151,7 @@ export function registerWebCampusTools(server: McpServer, granted: ReadonlySet<P
     ({ query }) =>
       read(async () => {
         const { value: r, actualizado, historialActualizado } = await leerPrevios(wc, query);
-        return { actualizado, aviso: UNTRUSTED_NOTE, avisoDeCopia: avisoDeCopia('tu situación en cada materia sale', historialActualizado), avisosDeCronogramas: r.avisos, cronogramas: r.cronogramas, filtro: r.filtro, examenes: r.examenes.map((e) => ({ ...e, aula: e.aula === 'A/C' ? 'a confirmar' : e.aula })) };
+        return { actualizado, aviso: UNTRUSTED_NOTE, avisoDeCopia: avisoDeCopia('tu situación en cada materia sale', historialActualizado), avisosDeCronogramas: r.avisos, avisoDeFechas: r.examenes.some((e) => e.fechaTexto) ? AVISO_FECHA_TEXTO : undefined, cronogramas: r.cronogramas, filtro: r.filtro, examenes: r.examenes.map((e) => ({ ...e, aula: e.aula === 'A/C' ? 'a confirmar' : e.aula })) };
       }),
   );
 
