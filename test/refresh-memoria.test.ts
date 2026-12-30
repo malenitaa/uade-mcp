@@ -66,7 +66,7 @@ describe('uade_refresh alcanza a todo lo que se guarda', () => {
     estado.texto = 'CLAVE WIFI NUEVA'; reloj(30);
     expect(texto(await tools.uade_refresh!({ topic: 'seccion' }))).toContain('La próxima consulta los lee de UADE');
     const r = JSON.parse(texto(await tools.webcampus_section!({ section: 'wifi' })));
-    expect({ pedidos: estado.pedidos, texto: r.texto, actualizado: r.actualizado }).toEqual({ pedidos: 2, texto: 'CLAVE WIFI NUEVA', actualizado: '2030-03-01T10:30:00.000Z' });
+    expect({ pedidos: estado.pedidos, texto: r.texto, actualizado: r.actualizado }).toEqual({ pedidos: 2, texto: 'CLAVE WIFI NUEVA', actualizado: '01/03/2030 07:30' });
   });
 
   it('un PDF del calendario que falló se vuelve a pedir a los 11 minutos (#78)', async () => {
@@ -110,7 +110,7 @@ describe('uade_refresh con UADE caída (#154)', () => {
     expect(aviso).not.toMatch(/descart|borr/i);
     const r = await tools.webcampus_terms!({});
     expect(r.isError, texto(r)).toBeFalsy();
-    expect(texto(r)).toContain('2030-03-01T10:00:00.000Z (copia guardada');
+    expect(texto(r)).toContain('01/03/2030 07:00 (copia guardada');
   });
 });
 

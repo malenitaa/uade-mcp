@@ -255,7 +255,7 @@ describe('con una copia que no se pudo actualizar', () => {
     caida = true;
     ahora('2030-03-02T10:00:00Z');
     const r = await pedir();
-    expect(r.actualizado).toBe('2030-03-02T10:00:00.000Z'); // el cronograma sí se releyó
+    expect(r.actualizado).toBe('02/03/2030 07:00'); // el cronograma sí se releyó
     expect(r.aprobadas.total).toBe(1);
     expect(r.turnoActualInferido).toMatch(/^noche/);
     expect(r.avisoDeCopia).toMatch(/aprobadas.*copia guardada el 01\/03\/2030 07:00.*UADE no respondió/);

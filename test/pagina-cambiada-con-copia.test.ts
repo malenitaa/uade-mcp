@@ -55,7 +55,7 @@ describe('UADE cambió la página y hay copia', () => {
   it('va la copia primero, con su fecha y el motivo real', async () => {
     const { antes, r, datos } = await cuenta(() => new Response(NUEVA));
     expect(r.isError).toBeFalsy();
-    expect(datos.actualizado).toMatch(/^2030-03-01T10:00:00.000Z \(copia guardada, no se pudo actualizar: UADE cambió la página y el MCP todavía no la sabe leer\)$/);
+    expect(datos.actualizado).toMatch(/^01\/03\/2030 07:00 \(copia guardada, no se pudo actualizar: UADE cambió la página y el MCP todavía no la sabe leer\)$/);
     expect({ ...datos, actualizado: '' }).toEqual({ ...JSON.parse(antes.content[0]!.text), actualizado: '' });
   });
   it('y después el texto actual, marcado como sin procesar y de terceros', async () => {
