@@ -150,6 +150,16 @@ describe('durante una renovación sin ventana', () => {
     amb.lanzados[1]!.rendirse();
     await login;
   });
+  it('un intento sin ventana que no alcanzó se recuerda lo haya pedido quien lo haya pedido, también uade_login (#200)', async () => {
+    const { iniciarSesion } = await abrir();
+    const { renovacionFallidaReciente } = await import('../src/net/session.js');
+    expect(renovacionFallidaReciente()).toBe(false);
+    const sinVentana = iniciarSesion({ interactivo: false });
+    await lanzados(1);
+    amb.lanzados[0]!.rendirse();
+    expect((await sinVentana).ok).toBe(false);
+    expect(renovacionFallidaReciente()).toBe(true);
+  });
   it('dos consultas a la vez comparten una sola', async () => {
     const { consultar } = await abrir();
     const dos = Promise.all([consultar(), consultar()]);
