@@ -2,7 +2,7 @@
 
 Cómo preparar el entorno, abrir un PR y cómo sale una versión. Para usar el MCP, ver el [README](README.md); para la arquitectura, [docs/DISENO.md](docs/DISENO.md).
 
-Issues y pull requests son bienvenidos. Para algo más grande que un arreglo, abrí un issue primero así acordamos el enfoque.
+Issues y pull requests son bienvenidos. Para algo más grande que un arreglo, abrí un issue primero así acordamos el enfoque. Un error del MCP va siempre por acá, con un [issue](https://github.com/malenitaa/uade-mcp/issues/new/choose) o un PR, y no como un arreglo solo en tu compu.
 
 ## Preparar el entorno
 

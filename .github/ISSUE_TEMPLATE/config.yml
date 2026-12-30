@@ -1,0 +1,4 @@
+contact_links:
+  - name: Falla de seguridad
+    url: https://github.com/malenitaa/uade-mcp/security/advisories/new
+    about: Se reporta en privado, nunca en un issue.
