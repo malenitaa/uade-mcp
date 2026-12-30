@@ -3,8 +3,8 @@
 // errores opcional (src/report/errores.ts) manda solo el tipo, nunca el mensaje. Todo mensaje que
 // interpole algo leído de la cuenta tiene que ser de esta clase (lo controla test/reportes.test.ts).
 export class ErrorDeUso extends Error {
-  constructor(message: string) {
-    super(message);
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
     this.name = 'ErrorDeUso';
   }
 }

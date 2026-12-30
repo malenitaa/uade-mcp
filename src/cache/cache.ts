@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { Entry } from '@napi-rs/keyring';
 import { configDir } from '../auth/permissions.js';
 import { alTaparError } from '../report/contexto.js';
+import { ArchivoDanadoError } from '../sources/docs/danado.js';
 
 const HORA = 60 * 60 * 1000;
 export const TTL = {
@@ -36,13 +37,12 @@ const mismaClave = (a: Buffer | null | undefined, b: Buffer | null | undefined):
   a !== undefined && b !== undefined && (a === null || b === null ? a === b : a.equals(b));
 
 // Por qué no se pudo refrescar. `delMcp`: UADE contestó y lo que falló es leerlo, así que hay algo para
-// arreglar acá. Sin red o con la conexión cortada, fetch también tira un TypeError: ese no cuenta.
+// arreglar acá. Una demora o un corte no llegan como TypeError: los traduce safeFetch.
 function motivoDe(err: unknown): { motivo: string; delMcp: boolean } {
   const e = err instanceof Error ? err : new Error();
   if (e.name === 'SessionExpiredError') return { motivo: 'sesión vencida', delMcp: false };
   if (e.name === 'PageChangedError') return { motivo: 'UADE cambió la página y el MCP todavía no la sabe leer', delMcp: true };
-  const deRed = e instanceof TypeError && /^(fetch failed|terminated)$/.test(e.message);
-  if (!deRed && [TypeError, ReferenceError, RangeError, SyntaxError].some((T) => e instanceof T)) return { motivo: 'el MCP no pudo leer la respuesta', delMcp: true };
+  if ([TypeError, ReferenceError, RangeError, SyntaxError, ArchivoDanadoError].some((T) => e instanceof T)) return { motivo: 'el MCP no pudo leer la respuesta', delMcp: true };
   return { motivo: 'UADE no respondió', delMcp: false };
 }
 

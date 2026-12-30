@@ -7,6 +7,7 @@
 // legible: se devuelven como imágenes de sus páginas (pdf-paginas.ts) o, si no se puede, con el link.
 import { extractText, getDocumentProxy } from 'unpdf';
 import { safeFetch } from '../../net/http.js';
+import { ArchivoDanadoError } from '../docs/danado.js';
 import { textoOImagenes } from '../docs/legible.js';
 import { WebCampusClient } from '../webcampus/client.js';
 
@@ -37,17 +38,21 @@ interface PdfLeido {
 export async function leerPdf(bytes: Uint8Array): Promise<PdfLeido> {
   // unpdf trae pdf.js 6.x: CVE-2024-4367 (ejecución de código con fuentes armadas) se corrigió en 4.2.67
   // quitando ese camino, así que no hace falta isEvalSupported. verbosity: 0 = sin warnings en la terminal.
-  const pdf = await getDocumentProxy(new Uint8Array(bytes), { verbosity: 0 });
+  const pdf = await getDocumentProxy(new Uint8Array(bytes), { verbosity: 0 }).catch((err: unknown) => { throw new ArchivoDanadoError(err); });
   if (pdf.numPages > MAX_PAGINAS) throw new Error(`El PDF tiene ${pdf.numPages} páginas; el tope es ${MAX_PAGINAS}.`);
   const links: string[] = [];
-  for (let i = 1; i <= pdf.numPages; i++) {
-    for (const a of await (await pdf.getPage(i)).getAnnotations()) {
-      const u = (a as { url?: string; unsafeUrl?: string }).url ?? (a as { unsafeUrl?: string }).unsafeUrl;
-      if (u) links.push(u);
+  try {
+    for (let i = 1; i <= pdf.numPages; i++) {
+      for (const a of await (await pdf.getPage(i)).getAnnotations()) {
+        const u = (a as { url?: string; unsafeUrl?: string }).url ?? (a as { unsafeUrl?: string }).unsafeUrl;
+        if (u) links.push(u);
+      }
     }
+    const { text } = await extractText(pdf, { mergePages: true });
+    return { texto: String(text).replace(/\s+/g, ' ').trim(), links: [...new Set(links)] };
+  } catch (err) {
+    throw new ArchivoDanadoError(err); // abre, pero una página está rota
   }
-  const { text } = await extractText(pdf, { mergePages: true });
-  return { texto: String(text).replace(/\s+/g, ' ').trim(), links: [...new Set(links)] };
 }
 
 async function bajar(url: string): Promise<Uint8Array> {
