@@ -51,12 +51,13 @@ export function fechaAgenda(dia: string, mes: string, hoy = new Date()): string 
   const m = MESES.indexOf(mes.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''));
   const d = Number(dia);
   if (m < 0 || !d) return null;
-  // La agenda no trae el año: es el actual, salvo que el mes quede a más de seis meses (enero visto en
-  // diciembre es del año que viene; diciembre visto en enero, del anterior).
+  // La agenda no trae el año: es el actual, salvo que el mes ya haya pasado hace mucho (enero visto en
+  // diciembre es del año que viene) o que sea diciembre visto en enero, que es del anterior. Los demás
+  // meses vistos en enero quedan en el actual: pueden ser anuncios hechos con tiempo.
   let anio = hoy.getFullYear();
   const meses = m - hoy.getMonth();
   if (meses < -6) anio++;
-  else if (meses > 6) anio--;
+  else if (meses === 11) anio--;
   return `${anio}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 }
 

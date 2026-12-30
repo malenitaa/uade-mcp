@@ -138,6 +138,9 @@ describe('el año de un evento de la agenda', () => {
     ['hacia adelante: enero visto en diciembre', '5', 'Enero', new Date(2026, 11, 20), '2027-01-05'],
     ['el mismo año: marzo visto en enero', '20', 'Marzo', enero, '2027-03-20'],
     ['justo seis meses adelante sigue en el mismo año', '1', 'Julio', enero, '2027-07-01'],
+    ['noviembre visto en enero es un anuncio con tiempo, no uno viejo', '20', 'Noviembre', enero, '2027-11-20'],
+    ['agosto visto en enero, también', '20', 'Agosto', enero, '2027-08-20'],
+    ['diciembre visto en febrero ya es el que viene', '28', 'Diciembre', new Date(2027, 1, 4), '2027-12-28'],
     ['justo seis meses atrás sigue en el mismo año', '30', 'Junio', new Date(2026, 11, 20), '2026-06-30'],
   ])('%s', (_, dia, mes, hoy, fecha) => {
     expect(fechaAgenda(dia, mes, hoy)).toBe(fecha);
