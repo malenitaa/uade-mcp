@@ -90,3 +90,15 @@ describe('tablas', () => {
     expect(await leerDocx(tabla + wp(w('Fin')))).toBe('A\t\tC\n\tB\nFin');
   });
 });
+
+describe('documentos rotos o armados a propósito', () => {
+  // Chico comprimido y enorme abierto: si el recorrido no es lineal, el MCP queda trabado.
+  it.each([
+    ['docx', () => leerDocx(wp(w('Consigna')) + '<w:t'.repeat(100_000)), 'Consigna'],
+    ['pptx', () => leerPptx(ap(a('Consigna')) + '<a:t'.repeat(100_000)), '[Diapositiva 1] Consigna'],
+  ])('miles de etiquetas sin cerrar se recorren en tiempo lineal (%s, < 1 s)', async (_, leer, texto) => {
+    const t0 = performance.now();
+    expect(await leer()).toBe(texto);
+    expect(performance.now() - t0).toBeLessThan(1000);
+  });
+});
