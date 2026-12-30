@@ -151,7 +151,7 @@ que responda en castellano rioplatense, con fechas dd/mm/aaaa y horas de 24 h.
 | Tool | Qué hace |
 |---|---|
 | `email_compose_draft` | Abre en Outlook web un mail ya escrito a una dirección @uade.edu.ar. No envía |
-| `uade_refresh` | Borra la copia local para releer de UADE |
+| `uade_refresh` | Hace que la próxima consulta relea de UADE; si UADE no contesta, sigue la copia que había |
 | `uade_login` | Renueva la sesión o abre la ventana para iniciarla |
 
 ## Si UADE cambia una página

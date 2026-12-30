@@ -237,6 +237,31 @@ describe('con una copia que no se pudo actualizar', () => {
     expect(r.avisoDeVentanas).toMatch(COPIA);
   });
 
+  it('uade_enrollment_schedule dice de cuándo son las aprobadas y el turno si no se pudieron releer después de refrescar', async () => {
+    empezar('2030-03-01T10:00:00Z');
+    let caida = false;
+    const wc = {
+      historial: async () => { if (caida) throw new Error('WebCampus respondió 503'); return { carrera: 'LIC. DE PRUEBA', plan: '1', promedio: null, materias: [{ codigo: '9.9.001', situacion: 'aprobada' }] }; },
+      cursada: async () => { if (caida) throw new Error('WebCampus respondió 503'); return { aulas: [{ seccion: 'Cursada regular', horario: 'Lunes 18:30 - 22:30' }] }; },
+    };
+    const insc = { cronograma: async () => ({ url: 'https://inscripciones.uade.edu.ar/c.png', alt: 'Cronograma ficticio', mimeType: 'image/png', bytes: new Uint8Array([1]) }), ventanas: async () => [] };
+    const { server, tools } = servidorFalso();
+    (await import('../src/tools/inscripciones.js')).registerInscripcionesTools(server, PERMISOS, wc as never, insc as never);
+    const { cache } = await import('../src/cache/cache.js');
+    const pedir = async () => JSON.parse(texto(await tools.uade_enrollment_schedule!({ file: false })));
+
+    expect((await pedir()).avisoDeCopia).toBeUndefined(); // recién leído: nada que avisar
+    cache.clear();
+    caida = true;
+    ahora('2030-03-02T10:00:00Z');
+    const r = await pedir();
+    expect(r.actualizado).toBe('2030-03-02T10:00:00.000Z'); // el cronograma sí se releyó
+    expect(r.aprobadas.total).toBe(1);
+    expect(r.turnoActualInferido).toMatch(/^noche/);
+    expect(r.avisoDeCopia).toMatch(/aprobadas.*copia guardada el 01\/03\/2030 07:00.*UADE no respondió/);
+    expect(r.avisoDeCopia).toMatch(/turno.*copia guardada el 01\/03\/2030 07:00.*UADE no respondió/);
+  });
+
   it('pia_class_search dice de cuándo son las ventanas', async () => {
     const { tools, vencer } = await conSesionQueVence();
     const args = { subjects: ['9.9.102'] };
@@ -249,5 +274,73 @@ describe('con una copia que no se pudo actualizar', () => {
     const r = await tools.pia_class_search!(args);
     expect(r.isError).toBe(true);
     expect(texto(r)).toMatch(COPIA);
+  });
+});
+
+// #154: después de refrescar, lo que no se pudo releer sale de la copia. Lo que se arma con eso lo dice.
+describe('después de refrescar con WebCampus caído', () => {
+  async function armar() {
+    empezar('2030-03-01T10:00:00Z');
+    const caidas = new Set<string>();
+    const leer = <T>(que: string, v: T) => async () => { if (caidas.has(que)) throw new Error('WebCampus respondió 503'); return v; };
+    const wc = {
+      historial: leer('historial', { carrera: 'LIC. DE PRUEBA', plan: '1', promedio: null, materias: [] }),
+      correlativas: leer('correlativas', { plan: '1', materias: [{ codigo: '9.9.001', nombre: 'MATERIA FICTICIA', anio: '1° Año', cuatrimestre: null, anteriores: [] }] }),
+      ofertaMaterias: leer('materias', [{ codigo: '9.9.001', nombre: 'MATERIA FICTICIA' }]),
+      oferta: leer('clases', [{ codigo: '9.9.001', materia: 'MATERIA FICTICIA', sede: 'SEDE FICTICIA', clase: '1234', turno: 'NOCHE', dias: ['L'], horario: '18:30 - 22:30', desde: '2030-03-18', hasta: '2030-07-05' }]),
+    };
+    const insc = { linkProgramacion: async () => '/x' };
+    const { server, tools } = servidorFalso();
+    const permisos = new Set(['webcampus.leer', 'pia.leer']) as never;
+    const m = await import('../src/tools/inscripciones.js');
+    m.registerElegibilidadTools(server, permisos, wc as never, insc as never);
+    m.registerPlanCuatrimestreTools(server, permisos, wc as never, insc as never);
+    (await import('../src/tools/planuade.js')).registerPlanUadeTools(server, permisos, wc as never, async () => {});
+    const { cache } = await import('../src/cache/cache.js');
+    return { tools, refrescarSin: (...que: string[]) => { cache.clear(); caidas.clear(); que.forEach((q) => caidas.add(q)); ahora('2030-03-02T10:00:00Z'); } };
+  }
+  const deCopia = (que: string) => new RegExp(`${que}[^.]* de una copia guardada el 01/03/2030 07:00 \\(no se pudo actualizar: UADE no respondió\\)`);
+
+  it('uade_plan_next_term con materias dice qué salió de la copia, y solo eso', async () => {
+    const { tools, refrescarSin } = await armar();
+    const pedir = async () => JSON.parse(texto(await tools.uade_plan_next_term!({ subjects: ['9.9.001'], view: false, file: false })));
+    expect((await pedir()).avisoDeCopia).toBeUndefined();
+    refrescarSin('correlativas', 'clases');
+    const r = await pedir();
+    expect(r.combinaciones).toHaveLength(1);
+    expect(r.avisoDeCopia).toMatch(deCopia('correlativas'));
+    expect(r.avisoDeCopia).toMatch(deCopia('programación de clases'));
+    expect(r.avisoDeCopia).not.toContain('historial');
+  });
+
+  it('uade_plan_next_term sin materias avisa por la lista de lo que se dicta', async () => {
+    const { tools, refrescarSin } = await armar();
+    const pedir = async () => JSON.parse(texto(await tools.uade_plan_next_term!({ view: false, file: false })));
+    expect((await pedir()).avisoDeCopia).toBeUndefined();
+    refrescarSin('materias');
+    const r = await pedir();
+    expect(r.podesCursarYSeDictan).toHaveLength(1);
+    expect(r.avisoDeCopia).toMatch(deCopia('materias que se dictan'));
+  });
+
+  it('uade_eligible_subjects avisa por las correlativas y por lo que se dicta', async () => {
+    const { tools, refrescarSin } = await armar();
+    const pedir = async () => JSON.parse(texto(await tools.uade_eligible_subjects!({})));
+    expect((await pedir()).avisoDeCopia).toBeUndefined();
+    refrescarSin('correlativas', 'materias');
+    const r = await pedir();
+    expect(r.podesCursar[0].seDicta).toBe(true);
+    expect(r.avisoDeCopia).toMatch(deCopia('correlativas'));
+    expect(r.avisoDeCopia).toMatch(deCopia('materias que se dictan'));
+  });
+
+  it('planuade_import_transcript avisa que el historial es de la copia', async () => {
+    const { tools, refrescarSin } = await armar();
+    const pedir = async () => texto(await tools.planuade_import_transcript!({ open: false, faculty: 'fain' }));
+    expect(await pedir()).not.toContain('copia guardada');
+    refrescarSin('historial');
+    const r = await pedir();
+    expect(r).toContain('#importar=');
+    expect(r).toMatch(deCopia('historial'));
   });
 });

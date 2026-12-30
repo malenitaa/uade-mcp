@@ -51,7 +51,7 @@ interface Resultado {
 // Tools que doctor no prueba a propósito, con el motivo. Un test (`doctor.test.ts`) exige que cada
 // tool registrada esté en alguna prueba o acá: una tool nueva sin prueba hace fallar los tests.
 export const TOOLS_SIN_PRUEBA: Readonly<Record<string, string>> = {
-  uade_refresh: 'borra la copia local; doctor no destruye nada',
+  uade_refresh: 'vence la copia local y obliga a releer todo; doctor no la toca',
   uade_open_enrollment_site: 'abre una ventana visible en la compu',
   pia_pack_search: 'abre una ventana visible y PIA pide usuario y clave',
   pia_equivalence_simulation: 'abre una ventana visible y el acceso seguro lo completa la persona; el recorrido se prueba contra fixtures en pia-equivalencias.test.ts',

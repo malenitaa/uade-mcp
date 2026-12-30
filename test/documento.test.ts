@@ -116,6 +116,15 @@ describe('Excel con varias hojas', () => {
     expect(r).toEqual({ texto: '[Hoja H]\narriba', recortado: true });
   });
 
+  // #148: la librería da las fechas en UTC; pasadas a texto en la hora de Argentina caían en el día anterior.
+  it('en un .xlsx, una celda de fecha y una de hora salen como se ven en Excel', async () => {
+    const fecha = (...f: [number, number, number, number?, number?]) => ({ value: new Date(Date.UTC(...f)), type: Date, format: 'dd/mm/yyyy hh:mm' });
+    const hora = (h: number) => ({ value: h / 24, type: Number, format: 'hh:mm' });
+    const filas = [[{ value: 'Parcial' }, fecha(2030, 1, 1), hora(18.5)], [{ value: 'Final' }, fecha(2030, 11, 31, 8, 5), hora(0)]];
+    const bytes = new Uint8Array(await (writeXlsxFile([{ sheet: 'Fechas', data: filas }] as never) as unknown as { toBuffer(): Promise<Buffer> }).toBuffer());
+    expect((await leerDocumento('fechas.xlsx', bytes)).texto).toBe('[Hoja Fechas]\nParcial\t01/02/2030\t18:30\nFinal\t31/12/2030 08:05\t00:00');
+  });
+
   it('un Excel sin ningún dato no pasa por leído', async () => {
     await expect(leerArchivo('vacio.xlsx', await xlsx([['Hoja1', []], ['Hoja2', []]]))).rejects.toThrow('No pude leer vacio.xlsx');
     await expect(leerArchivo('vacio.xls', xls([['Hoja1', []], ['Hoja2', []]]))).rejects.toThrow('No pude leer vacio.xls');

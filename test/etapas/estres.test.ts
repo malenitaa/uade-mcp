@@ -131,7 +131,7 @@ describe('estrés: entradas grandes (dentro del tope de 10 MB por descarga)', ()
 
   it('pasado el tope (11 MB) no se baja: error claro, y el servidor sigue atendiendo', async () => {
     pdfPrograma = new Uint8Array(11 * MB);
-    await s.llamar('uade_refresh', { topic: 'todo' });
+    (await import('../../src/cache/cache.js')).cache.destroy(); // sin copia: con una (uade_refresh la conserva) contestaría con esa
     const r = await s.llamar('webcampus_course_program', { subject: '3.1.024' });
     expect(r.isError).toBe(true);
     expect(r.texto).toBe('respuesta demasiado grande');

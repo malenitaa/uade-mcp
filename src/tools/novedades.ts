@@ -157,7 +157,7 @@ export function registerNovedadesTools(server: McpServer, granted: ReadonlySet<P
         const delLink = link ? pedidoDe(link) : undefined;
         const { newsId, eventId, allEvents } = delLink ?? pedido;
         if (link && !delLink) {
-          const r = await cache.get(`link:v2:${link}`, TTL.dia, () => leerLink(link, { wc, sp }), (l) => (l.fallo ? TTL.fallo : TTL.dia));
+          const r = await cache.get(`link:v3:${link}`, TTL.dia, () => leerLink(link, { wc, sp }), (l) => (l.fallo ? TTL.fallo : TTL.dia));
           const { imagenes, fallo: _fallo, ...resto } = r.value;
           return { actualizado: r.actualizado, ...resto, aviso: UNTRUSTED_NOTE, [CON_IMAGENES]: imagenes };
         }
@@ -173,7 +173,7 @@ export function registerNovedadesTools(server: McpServer, granted: ReadonlySet<P
           // Si algún adjunto no se pudo leer, la novedad se guarda por poco tiempo.
           let fallo = false;
           // Clave nueva (v3): lo guardado antes no nombraba los adjuntos después del cuarto.
-          const r = await cache.get(`novedad:v3:${newsId}`, TTL.dia, async () => {
+          const r = await cache.get(`novedad:v4:${newsId}`, TTL.dia, async () => {
             const n = await wc.novedad(newsId);
             const adjuntos: { nombre: string; texto?: string; link?: string; nota?: string; verImagenes?: string }[] = [];
             const imagenes: Imagen[] = [];
