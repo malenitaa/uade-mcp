@@ -237,6 +237,31 @@ describe('con una copia que no se pudo actualizar', () => {
     expect(r.avisoDeVentanas).toMatch(COPIA);
   });
 
+  it('uade_enrollment_schedule dice de cuándo son las aprobadas y el turno si no se pudieron releer después de refrescar', async () => {
+    empezar('2030-03-01T10:00:00Z');
+    let caida = false;
+    const wc = {
+      historial: async () => { if (caida) throw new Error('WebCampus respondió 503'); return { carrera: 'LIC. DE PRUEBA', plan: '1', promedio: null, materias: [{ codigo: '9.9.001', situacion: 'aprobada' }] }; },
+      cursada: async () => { if (caida) throw new Error('WebCampus respondió 503'); return { aulas: [{ seccion: 'Cursada regular', horario: 'Lunes 18:30 - 22:30' }] }; },
+    };
+    const insc = { cronograma: async () => ({ url: 'https://inscripciones.uade.edu.ar/c.png', alt: 'Cronograma ficticio', mimeType: 'image/png', bytes: new Uint8Array([1]) }), ventanas: async () => [] };
+    const { server, tools } = servidorFalso();
+    (await import('../src/tools/inscripciones.js')).registerInscripcionesTools(server, PERMISOS, wc as never, insc as never);
+    const { cache } = await import('../src/cache/cache.js');
+    const pedir = async () => JSON.parse(texto(await tools.uade_enrollment_schedule!({ file: false })));
+
+    expect((await pedir()).avisoDeCopia).toBeUndefined(); // recién leído: nada que avisar
+    cache.clear();
+    caida = true;
+    ahora('2030-03-02T10:00:00Z');
+    const r = await pedir();
+    expect(r.actualizado).toBe('2030-03-02T10:00:00.000Z'); // el cronograma sí se releyó
+    expect(r.aprobadas.total).toBe(1);
+    expect(r.turnoActualInferido).toMatch(/^noche/);
+    expect(r.avisoDeCopia).toMatch(/aprobadas.*copia guardada el 01\/03\/2030 07:00.*UADE no respondió/);
+    expect(r.avisoDeCopia).toMatch(/turno.*copia guardada el 01\/03\/2030 07:00.*UADE no respondió/);
+  });
+
   it('pia_class_search dice de cuándo son las ventanas', async () => {
     const { tools, vencer } = await conSesionQueVence();
     const args = { subjects: ['9.9.102'] };

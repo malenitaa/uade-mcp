@@ -18,7 +18,7 @@ import { aBase64 } from '../sources/docs/pdf-imagenes.js';
 import { fragmentos } from '../sources/docs/fragmentos.js';
 import { UNTRUSTED_NOTE } from '../untrusted.js';
 import { CON_IMAGENES, READ_ONLY, run, type Imagen } from './common.js';
-import { leerVentanas } from './ventanas.js';
+import { avisoDeCopia, leerVentanas } from './ventanas.js';
 import { MATERIA, PLAN } from '../codigos.js';
 import { ErrorDeUso } from '../error-de-uso.js';
 
@@ -91,17 +91,20 @@ export function registerInscripcionesTools(
           const c = await insc.cronograma();
           return { url: c.url, alt: c.alt, mimeType: c.mimeType, base64: aBase64(c.bytes) };
         });
+        const deCopia: (string | undefined)[] = []; // el día sale de estos datos: si son de una copia vieja, se dice
         let aprobadas: Record<string, unknown> = { aviso: 'No pude leer el historial para contar las aprobadas; preguntale a la persona cuántas tiene.' };
         try {
           const h = await cache.get('historial:', TTL.dia, () => wc.historial());
           const ap = h.value.materias.filter((m) => m.situacion === 'aprobada').length;
           const eq = h.value.materias.filter((m) => m.situacion === 'equivalencia').length;
           aprobadas = { total: ap + eq, aprobadas: ap, porEquivalencia: eq, finalesPendientes: h.value.materias.filter((m) => m.situacion === 'final_pendiente').length, carrera: h.value.carrera };
+          deCopia.push(avisoDeCopia('la cantidad de materias aprobadas sale', h.actualizado));
         } catch { /* se responde igual con la imagen */ }
         let turno: string | null = null;
         try {
           const c = await cache.get('cursada:', TTL.corto, () => wc.cursada());
           turno = turnoDeCursada(c.value.aulas.filter((a) => /cursada regular/i.test(a.seccion)).map((a) => a.horario));
+          if (turno) deCopia.push(avisoDeCopia('el turno sale', c.actualizado));
         } catch { /* sin cursada no hay turno que inferir */ }
         let ventanas: unknown = undefined;
         let avisoDeVentanas: string | undefined;
@@ -119,6 +122,7 @@ export function registerInscripcionesTools(
           comoLeerLaImagen: 'Columnas: modalidad/turno. A la derecha, la escala "Cantidad de materias aprobadas" (0, 10, 20, +de 30): cada celda abarca las cantidades que quedan a su altura. La fecha de la persona es la celda de su columna cuya franja incluye su total de aprobadas. Las filas de abajo (Ausente/Recursa/A Final y Optativas) tienen su propia fecha por columna. Si la imagen no se ve o es de un cuatrimestre pasado (mirá el mes), decilo y pasá el link.',
           ventanasDeInscripcion: ventanas,
           avisoDeVentanas,
+          avisoDeCopia: deCopia.filter(Boolean).join(' ') || undefined,
           aviso: UNTRUSTED_NOTE,
           [CON_IMAGENES]: [{ mimeType: img.value.mimeType, base64: img.value.base64 }],
         };
