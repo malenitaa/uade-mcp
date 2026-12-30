@@ -1,0 +1,42 @@
+name: Encontré un error
+description: Una respuesta mal, una tool que falla o una página de UADE que cambió
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Este issue es público.** No pongas tu nombre, legajo, mail, notas, montos ni links de tu cuenta, tampoco en capturas.
+
+        **¿Es una falla de seguridad?** No la cuentes acá: usá el [formulario privado](https://github.com/malenitaa/uade-mcp/security/advisories/new).
+  - type: input
+    id: version
+    attributes:
+      label: Versión de uade-mcp
+      description: Si lo usás con `npx -y uade-mcp`, es la última de [npm](https://www.npmjs.com/package/uade-mcp). Si lo instalaste con `npm i -g`, corré `npm ls -g uade-mcp`. Si fijaste una, está en la configuración de tu cliente.
+    validations:
+      required: true
+  - type: input
+    id: sistema
+    attributes:
+      label: Sistema y cliente
+      placeholder: macOS, Claude Code
+  - type: textarea
+    id: pedido
+    attributes:
+      label: ¿Qué pediste?
+      description: La pregunta que hiciste y, si se ve, el nombre de la tool.
+    validations:
+      required: true
+  - type: textarea
+    id: esperado
+    attributes:
+      label: ¿Qué esperabas?
+    validations:
+      required: true
+  - type: textarea
+    id: recibido
+    attributes:
+      label: ¿Qué recibiste?
+      description: El texto del error o la respuesta, sin datos personales.
+    validations:
+      required: true

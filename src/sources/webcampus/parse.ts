@@ -2,6 +2,7 @@
 // La estructura está relevada en docs/DISENO.md §6 y reproducida en test/fixtures/webcampus/.
 import * as cheerio from 'cheerio';
 import type { AnyNode } from 'domhandler';
+import { REPORTAR_URL } from '../../reportar.js';
 
 const clean = (s: string | undefined): string => (s ?? '').replace(/\s+/g, ' ').trim();
 
@@ -13,7 +14,7 @@ export class PageChangedError extends Error {
   constructor(public readonly pagina: string, html?: string) {
     super(
       `UADE cambió la página "${pagina}" y el MCP ya no la sabe leer. No es un problema de tu cuenta: ` +
-        'hay que actualizar el MCP. Podés confirmarlo corriendo el comando doctor.',
+        `hay que actualizar el MCP. Podés confirmarlo corriendo el comando doctor. Si ya tenés la última versión, avisá en ${REPORTAR_URL} (sin datos personales).`,
     );
     this.name = 'PageChangedError';
     this.texto = html ? textoPlano(html) : null;
