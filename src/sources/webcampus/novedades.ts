@@ -34,7 +34,7 @@ export interface NovedadResumen {
 export interface EventoAgenda {
   categoria: string | null;
   titulo: string;
-  fecha: string | null; // ISO (año: el actual)
+  fecha: string | null; // ISO; el año se deduce (fechaAgenda)
   hora: string | null;
   id: string | null;
 }
@@ -51,9 +51,13 @@ export function fechaAgenda(dia: string, mes: string, hoy = new Date()): string 
   const m = MESES.indexOf(mes.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''));
   const d = Number(dia);
   if (m < 0 || !d) return null;
-  // La agenda no trae el año: es el actual, salvo que el mes ya haya pasado hace mucho (enero visto en diciembre).
+  // La agenda no trae el año: es el actual, salvo que el mes ya haya pasado hace mucho (enero visto en
+  // diciembre es del año que viene) o que sea diciembre visto en enero, que es del anterior. Los demás
+  // meses vistos en enero quedan en el actual: pueden ser anuncios hechos con tiempo.
   let anio = hoy.getFullYear();
-  if (m - hoy.getMonth() < -6) anio++;
+  const meses = m - hoy.getMonth();
+  if (meses < -6) anio++;
+  else if (meses === 11) anio--;
   return `${anio}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 }
 
