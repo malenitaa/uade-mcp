@@ -24,17 +24,17 @@ export const CON_IMAGENES = 'imagenes';
 const ISO = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}:\d{2}))?$/;
 // Mes y año sin día (el vencimiento de la regularidad): aaaa-mm.
 const ISO_MES = /^(\d{4})-(0[1-9]|1[0-2])$/;
-// Un instante en UTC, solo o seguido de una aclaración entre paréntesis: el `actualizado` de la copia local.
-const INSTANTE = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)(?= \(|$)/;
-const enBuenosAires = (utc: string) => new Date(Date.parse(utc) - 3 * 60 * 60 * 1000).toISOString().slice(0, 16); // UTC-3, sin horario de verano
+// La hora UTC con que la copia local arma `actualizado`, sola o seguida del motivo. Se convierte solo en ese
+// campo: en otro, un texto parecido lo escribió un tercero y sale tal cual.
+const INSTANTE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z(?= \(|$)/;
+const actualizadoEnBuenosAires = (v: string) => // UTC-3, sin horario de verano
+  v.replace(INSTANTE, (utc) => toArgentineDates(new Date(Date.parse(utc) - 3 * 60 * 60 * 1000).toISOString().slice(0, 16)));
 
 // UADE is an Argentine university: every date shown to the user is dd/mm/aaaa (24 h times; mm/aaaa
 // when there is no day).
 // Parsers keep ISO internally so dates can be compared; this converts them on the way out.
 export function toArgentineDates<T>(value: T): T {
   if (typeof value === 'string') {
-    const instante = value.match(INSTANTE)?.[1];
-    if (instante) return `${toArgentineDates(enBuenosAires(instante))}${value.slice(instante.length)}` as T;
     const m = value.match(ISO);
     if (m) return `${m[3]}/${m[2]}/${m[1]}${m[4] ? ` ${m[4]}` : ''}` as T;
     const mes = value.match(ISO_MES);
@@ -42,7 +42,7 @@ export function toArgentineDates<T>(value: T): T {
   }
   if (Array.isArray(value)) return value.map(toArgentineDates) as T;
   if (value && typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, toArgentineDates(v)])) as T;
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, k === 'actualizado' && typeof v === 'string' ? actualizadoEnBuenosAires(v) : toArgentineDates(v)])) as T;
   }
   return value;
 }

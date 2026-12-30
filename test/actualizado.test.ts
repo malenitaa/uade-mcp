@@ -39,3 +39,11 @@ it('el planificador informa la lectura más vieja, también si cambió el año',
     expect(r.data.actualizado).toBe('23/12/2026 22:30');
   }
 });
+
+it('un texto de otro campo que parece una hora sale tal cual, y uno imposible no hace fallar la respuesta', async () => {
+  const { run } = await import('../src/tools/common.js');
+  const novedades = [{ texto: '2026-12-24T01:30:00Z' }, { texto: '2026-13-01T10:00:00Z (ejemplo de fecha inválida)' }];
+  const r = await run(new Set(['webcampus.leer']) as never, 'webcampus.leer', async () => ({ actualizado: '2026-12-24T01:30:00.000Z', novedades }));
+  expect(r.isError).toBeFalsy();
+  expect(JSON.parse((r.content[0] as { text: string }).text)).toEqual({ actualizado: '23/12/2026 22:30', novedades });
+});
