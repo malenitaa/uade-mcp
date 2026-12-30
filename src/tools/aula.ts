@@ -2,6 +2,7 @@
 // actual, y los apuntes de lo ya cursado se siguen usando para los finales.
 import { cache, TTL } from '../cache/cache.js';
 import { ErrorDeUso } from '../error-de-uso.js';
+import { NoProcesadoError } from '../sources/webcampus/client.js';
 import type { WebCampus } from '../sources/webcampus/index.js';
 import { PageChangedError, type Aula } from '../sources/webcampus/parse.js';
 
@@ -11,7 +12,7 @@ export async function buscarAula(wc: WebCampus, idAula: string): Promise<Aula> {
   const enLaUltima = ultima.aulas.find((a) => a.idAula === idAula);
   if (enLaUltima) return enLaUltima;
   const { value: periodos } = await cache.get('periodos', TTL.dia, () => wc.periodos());
-  let falla: PageChangedError | undefined;
+  let falla: PageChangedError | NoProcesadoError | undefined;
   for (const { id } of periodos) { // del más nuevo al más viejo
     if (id === ultima.periodo.id) continue;
     try {
@@ -19,7 +20,7 @@ export async function buscarAula(wc: WebCampus, idAula: string): Promise<Aula> {
       const aula = value.aulas.find((a) => a.idAula === idAula);
       if (aula) return aula;
     } catch (err) {
-      if (!(err instanceof PageChangedError)) throw err; // sesión vencida o sin red: con los otros pasaría lo mismo
+      if (!(err instanceof PageChangedError || err instanceof NoProcesadoError)) throw err; // sesión vencida o sin red: con los otros pasaría lo mismo
       falla ??= err;
     }
   }

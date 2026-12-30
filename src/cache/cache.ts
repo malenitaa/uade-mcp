@@ -42,6 +42,7 @@ function motivoDe(err: unknown): { motivo: string; delMcp: boolean } {
   const e = err instanceof Error ? err : new Error();
   if (e.name === 'SessionExpiredError') return { motivo: 'sesión vencida', delMcp: false };
   if (e.name === 'PageChangedError') return { motivo: 'UADE cambió la página y el MCP todavía no la sabe leer', delMcp: true };
+  if (e.name === 'NoProcesadoError') return { motivo: 'WebCampus no pudo procesar el pedido', delMcp: false };
   if ([TypeError, ReferenceError, RangeError, SyntaxError, ArchivoDanadoError].some((T) => e instanceof T)) return { motivo: 'el MCP no pudo leer la respuesta', delMcp: true };
   return { motivo: 'UADE no respondió', delMcp: false };
 }
