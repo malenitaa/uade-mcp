@@ -70,7 +70,7 @@ export async function resumenPrevio(fuentes: FuentesPrevio, materia: string, ele
   const tarde = vence ? [...new Set(examenes.map((e) => e.fecha).filter((f) => f !== null && f.slice(0, 7) > vence.fecha.slice(0, 7)))] : [];
   const hastaMes = vence ? `${vence.fecha.slice(5, 7)}/${vence.fecha.slice(0, 4)}` : '';
   const codigos = [...new Set(examenes.map((e) => e.codigo))];
-  const lineas = examenes.map((e) => `${codigos.length > 1 ? `${e.codigo} · ` : ''}${e.sede} · ${ddmmaaaa(e.fecha)}${e.hora ? ` ${e.hora}` : ''}${e.clase ? ` · clase ${e.clase}` : ''}${e.aula ? ` · aula ${e.aula}` : ''}`);
+  const lineas = examenes.map((e) => `${codigos.length > 1 ? `${e.codigo} · ` : ''}${e.sede} · ${e.fechaTexto ? `"${e.fechaTexto}" (así lo publicó UADE: no se pudo leer como fecha)` : ddmmaaaa(e.fecha)}${e.hora ? ` ${e.hora}` : ''}${e.clase ? ` · clase ${e.clase}` : ''}${e.aula ? ` · aula ${e.aula}` : ''}`);
   return [
     'INSCRIPCIÓN A EXAMEN PREVIO: todavía no se hizo nada.',
     `Materia: ${examenes[0]!.materia} (${codigos.join(' y ')})`,

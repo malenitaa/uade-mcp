@@ -12,6 +12,7 @@ export interface ExamenPrevio {
   codigo: string;
   materia: string;
   fecha: string | null; // ISO
+  fechaTexto?: string; // lo que decía la celda, si no se entendió como fecha ("A confirmar")
   hora: string | null;
   aula: string | null;
   clase: string | null;
@@ -189,11 +190,13 @@ function examenesDeHoja(rows: SheetData): ExamenPrevio[] | null {
     const get = (i: number) => (i >= 0 ? clean(r[i]) : '');
     if (!get(c.materia)) continue;
     const docentes = get(c.docentes);
+    const dia = c.fecha >= 0 ? fecha(r[c.fecha]) : null;
     out.push({
       sede: get(c.sede),
       codigo: get(c.codigo),
       materia: get(c.materia),
-      fecha: c.fecha >= 0 ? fecha(r[c.fecha]) : null,
+      fecha: dia,
+      ...(!dia && get(c.fecha) ? { fechaTexto: get(c.fecha) } : {}),
       hora: get(c.hora).replace(/\s*-\s*$/, '') || null,
       aula: get(c.aula) || null,
       clase: get(c.clase) || null,

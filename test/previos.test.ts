@@ -56,6 +56,22 @@ describe('exámenes previos', () => {
     expect((await parsePreviosXlsx(new Uint8Array(buf)))[0]!.docentes).toEqual([]);
   });
 
+  it.each([
+    ['A confirmar', { fecha: null, fechaTexto: 'A confirmar' }],
+    ['15/12/30', { fecha: null, fechaTexto: '15/12/30' }],
+    ['15-12-2030', { fecha: null, fechaTexto: '15-12-2030' }],
+    ['', { fecha: null, fechaTexto: undefined }], // vacía: no hay texto que mostrar
+    ['03/12/2030', { fecha: '2030-12-03', fechaTexto: undefined }],
+  ])('fecha escrita "%s": si no se entiende, queda lo que decía la celda (#148)', async (celda, esperado) => {
+    const t = (value: string) => ({ value });
+    const buf: Buffer = await (writeXlsxFile([
+      ['CÓDIGO', 'MATERIA', 'FECHA'].map(t),
+      [t('9.9.101'), t('MATERIA UNO'), t(celda)],
+    ] as never) as unknown as { toBuffer(): Promise<Buffer> }).toBuffer();
+    const [e] = await parsePreviosXlsx(new Uint8Array(buf));
+    expect({ fecha: e!.fecha, fechaTexto: e!.fechaTexto }).toEqual(esperado);
+  });
+
   it('encuentra la novedad y su adjunto, y rechaza rutas raras', () => {
     expect(parseLinksNovedades(readFileSync(new URL('./fixtures/webcampus/cursada.html', import.meta.url), 'utf8'))).toEqual([]);
     expect(parseLinksNovedades('<a href="MiContenido\\Novedades.aspx?Id=123&EsDC=False">x</a><a href="Novedades.aspx?Id=123">y</a>')).toEqual(['123']);

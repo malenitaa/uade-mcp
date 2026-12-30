@@ -151,3 +151,23 @@ describe('cuando algo no se puede leer', () => {
     expect(r.content[0]!.text).toContain('1_1_novdic26.xlsx');
   });
 });
+
+describe('una mesa con una fecha que no se entiende (#148)', () => {
+  const SIN_FECHA: Novedad[] = [{ archivos: { '1_1_febmar27.xlsx': [['9.9.001', 'A confirmar', '20001'], ['9.9.002', '03/03/2027', '20002']] } }];
+
+  it('webcampus_exam_schedule muestra el texto de UADE y avisa que no se pudo leer como fecha', async () => {
+    const r = await cronograma(SIN_FECHA);
+    expect(r.examenes.map((e: Record<string, unknown>) => [e.codigo, e.fecha, e.fechaTexto])).toEqual([['9.9.001', undefined, 'A confirmar'], ['9.9.002', '03/03/2027', undefined]]);
+    expect(r.avisoDeFechas).toMatch(/no se pudo leer como fecha.*fechaTexto/);
+    expect(r.cronogramas[0]).toMatchObject({ desde: '03/03/2027', hasta: '03/03/2027' }); // el texto no cuenta como fecha
+  });
+
+  it('sin fechas raras no hay aviso', async () => {
+    expect((await cronograma([{ archivos: { '1_1_febmar27.xlsx': FEBMAR } }])).avisoDeFechas).toBeUndefined();
+  });
+
+  it('el resumen de inscripción a examen también lo dice, en vez de "sin fecha"', async () => {
+    const r = (await llamar(SIN_FECHA, 'pia_prepare_enrollment', { kind: 'exam', subject: '9.9.001' })).content[0]!.text;
+    expect(r).toContain('Fechas en el cronograma: SEDE UNO · "A confirmar" (así lo publicó UADE: no se pudo leer como fecha) 12:30');
+  });
+});
