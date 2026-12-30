@@ -61,6 +61,27 @@ export function avisoDeCopia(que: string, actualizado: string): string | undefin
   return `Atención: ${que} de una copia guardada el ${d}/${mes}/${a} ${h} (${m[2]}).`;
 }
 
+// Lo que una tool arma con una copia que no se pudo actualizar lo dice, con la fecha de la copia:
+// en la respuesta y también si termina en error ("no hay ninguna ventana abierta" según esa copia).
+// Va en avisoDeCopia: `aviso` queda para la marca de texto ajeno (UNTRUSTED_NOTE).
+export const conAvisos = async (fn: (avisos: Set<string>) => Promise<string | object>): Promise<string | object> => {
+  const avisos = new Set<string>();
+  let r: string | object;
+  try {
+    r = await fn(avisos);
+  } catch (err) {
+    if (avisos.size && err instanceof Error) err.message = [err.message, ...avisos].join(' ');
+    throw err;
+  }
+  if (!avisos.size) return r;
+  return typeof r === 'string' ? [r, ...avisos].join('\n') : { ...r, avisoDeCopia: [...avisos].join(' ') };
+};
+export const leido = <V>(avisos: Set<string>, que: string, r: { value: V; actualizado: string }): V => {
+  const aviso = avisoDeCopia(que, r.actualizado);
+  if (aviso) avisos.add(aviso);
+  return r.value;
+};
+
 function avisoDeContradiccion(v: VentanaInscripcion, ahora: number): string | undefined {
   if (!seContradice(v, ahora)) return undefined;
   const s = segunFechas(v, ahora);

@@ -24,7 +24,7 @@ import { WebCampus } from '../sources/webcampus/index.js';
 import { READ_ONLY, run, toArgentineDates } from './common.js';
 import { UNTRUSTED_NOTE } from '../untrusted.js';
 import { conVentana } from './turno-ventana.js';
-import { avisoDeCopia, leerVentanas } from './ventanas.js';
+import { conAvisos, leerVentanas, leido } from './ventanas.js';
 import { leerPrevios } from './webcampus.js';
 import { MATERIA, PLAN } from '../codigos.js';
 
@@ -39,26 +39,6 @@ export function registerPiaTools(
   abrir: () => Promise<void> = abrirInscripciones,
   pagina: (uso?: UsoPestana) => Promise<Page> = paginaInscripciones,
 ): void {
-  // Lo que una tool arma con una copia que no se pudo actualizar lo dice, con la fecha de la copia:
-  // en la respuesta y también si termina en error ("no hay ninguna ventana abierta" según esa copia).
-  // Va en avisoDeCopia: `aviso` queda para la marca de texto ajeno (UNTRUSTED_NOTE).
-  const conAvisos = async (fn: (avisos: Set<string>) => Promise<string | object>): Promise<string | object> => {
-    const avisos = new Set<string>();
-    let r: string | object;
-    try {
-      r = await fn(avisos);
-    } catch (err) {
-      if (avisos.size && err instanceof Error) err.message = [err.message, ...avisos].join(' ');
-      throw err;
-    }
-    if (!avisos.size) return r;
-    return typeof r === 'string' ? [r, ...avisos].join('\n') : { ...r, avisoDeCopia: [...avisos].join(' ') };
-  };
-  const leido = <V>(avisos: Set<string>, que: string, r: { value: V; actualizado: string }): V => {
-    const aviso = avisoDeCopia(que, r.actualizado);
-    if (aviso) avisos.add(aviso);
-    return r.value;
-  };
   const ventanas = async (avisos: Set<string>) => {
     const r = await leerVentanas(insc);
     if (r.aviso) avisos.add(r.aviso);

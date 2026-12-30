@@ -18,7 +18,7 @@ import { aBase64 } from '../sources/docs/pdf-imagenes.js';
 import { fragmentos } from '../sources/docs/fragmentos.js';
 import { UNTRUSTED_NOTE } from '../untrusted.js';
 import { CON_IMAGENES, READ_ONLY, run, type Imagen } from './common.js';
-import { avisoDeCopia, leerVentanas } from './ventanas.js';
+import { avisoDeCopia, conAvisos, leerVentanas, leido } from './ventanas.js';
 import { MATERIA, PLAN } from '../codigos.js';
 import { ErrorDeUso } from '../error-de-uso.js';
 
@@ -260,17 +260,17 @@ export function registerElegibilidadTools(server: McpServer, granted: ReadonlySe
       annotations: READ_ONLY,
     },
     ({ plan }) =>
-      run(granted, 'webcampus.leer', async () => {
+      run(granted, 'webcampus.leer', () => conAvisos(async (deCopia) => {
         const [h, c] = await Promise.all([
           cache.get(`historial:${plan ?? ''}`, TTL.dia, () => wc.historial(plan)),
           cache.get(`correlativas:${plan ?? ''}`, TTL.semana, () => wc.correlativas(plan)),
         ]);
-        const e = elegibilidad(h.value.materias, c.value);
+        const e = elegibilidad(leido(deCopia, 'el historial sale', h).materias, leido(deCopia, 'las correlativas salen', c));
         // Si se puede, marca cuáles se dictan el próximo cuatrimestre (programación de clases).
         let ofrecidas: Set<string> | null = null;
         try {
           const o = await cache.get('oferta-materias', TTL.medio, async () => wc.ofertaMaterias(await insc.linkProgramacion()));
-          ofrecidas = new Set(o.value.map((m) => m.codigo));
+          ofrecidas = new Set(leido(deCopia, 'las materias que se dictan salen', o).map((m) => m.codigo));
         } catch {
           /* sin programación publicada: se omite la marca */
         }
@@ -290,7 +290,7 @@ export function registerElegibilidadTools(server: McpServer, granted: ReadonlySe
           cursando: e.cursando,
           nota: 'Rendir: final pendiente y correlativas anteriores aprobadas. La regla exacta para cursar con correlativas solo regularizadas la aplica PIA (muestra solo las materias habilitadas). La regularidad vence a los 2 años de regularizada. siAprobasLoQueEstasCursando: todavía no las podés cursar; dependen de que termines las materias de "depende" (si quedan solo regularizadas, PIA confirma).',
         };
-      }),
+      })),
   );
 }
 
@@ -322,14 +322,14 @@ export function registerPlanCuatrimestreTools(
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     ({ subjects, shifts, days, campuses, view, file }) =>
-      run(granted, 'webcampus.leer', async () => {
+      run(granted, 'webcampus.leer', () => conAvisos(async (deCopia) => {
         const [h, c] = await Promise.all([
           cache.get('historial:', TTL.dia, () => wc.historial()),
           cache.get('correlativas:', TTL.semana, () => wc.correlativas()),
         ]);
-        const e = elegibilidad(h.value.materias, c.value);
+        const e = elegibilidad(leido(deCopia, 'el historial sale', h).materias, leido(deCopia, 'las correlativas salen', c));
         const link = await insc.linkProgramacion();
-        const ofrecidas = new Set((await cache.get('oferta-materias', TTL.medio, () => wc.ofertaMaterias(link))).value.map((m) => m.codigo));
+        const ofrecidas = new Set(leido(deCopia, 'las materias que se dictan salen', await cache.get('oferta-materias', TTL.medio, () => wc.ofertaMaterias(link))).map((m) => m.codigo));
         const puede = new Map([
           ...e.cursar.map((m) => [m.codigo, 'si'] as const),
           ...e.cursarConRegularizadas.map((m) => [m.codigo, 'con_regularizadas'] as const),
@@ -341,7 +341,7 @@ export function registerPlanCuatrimestreTools(
           const candidatas = [...e.cursar, ...e.cursarConRegularizadas];
           // Para saber de qué cuatrimestre es la programación, alcanza con las clases de una materia.
           const muestra = [...candidatas, ...e.cursarSiTerminasLoActual].find((m) => ofrecidas.has(m.codigo));
-          const periodo = muestra ? periodoProgramacion((await cache.get(`oferta:${muestra.codigo}`, TTL.medio, () => wc.oferta(link, muestra.codigo))).value) : null;
+          const periodo = muestra ? periodoProgramacion(leido(deCopia, 'la programación de clases sale', await cache.get(`oferta:${muestra.codigo}`, TTL.medio, () => wc.oferta(link, muestra.codigo)))) : null;
           return {
             actualizado: h.actualizado,
             programacion: periodo,
@@ -371,7 +371,7 @@ export function registerPlanCuatrimestreTools(
             continue;
           } else if (p === 'con_regularizadas') avisos.push(`${s} ${n}: tenés correlativas solo regularizadas; PIA decide si te deja.`);
           else if (p === 'si_terminas') avisos.push(`${s} ${n}: depende de lo que estás cursando (${e.cursarSiTerminasLoActual.find((m) => m.codigo === s)?.faltan?.join(', ')}); PIA la habilita cuando se cargue la nota.`);
-          oferta.set(s, (await cache.get(`oferta:${s}`, TTL.medio, () => wc.oferta(link, s))).value);
+          oferta.set(s, leido(deCopia, 'la programación de clases sale', await cache.get(`oferta:${s}`, TTL.medio, () => wc.oferta(link, s))));
         }
         if (!oferta.size) return { avisos, combinaciones: [] };
 
@@ -412,7 +412,7 @@ export function registerPlanCuatrimestreTools(
           resultado.archivos = { html, calendario: ics, nota: 'Se abrió el archivo en tu navegador. El .ics tiene la opción 1: abrilo para sumarla a tu calendario.' };
         }
         return resultado;
-      }),
+      })),
   );
 }
 
