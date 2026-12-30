@@ -11,7 +11,7 @@ import { existsSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium, type BrowserContext, type Page } from 'playwright-core';
 import { findBrowser } from '../net/browser.js';
-import { marcarVentanaDeLogin, olvidarRenovacionFallida } from '../net/session.js';
+import { marcarVentanaDeLogin, olvidarRenovacionFallida, recordarRenovacionFallida } from '../net/session.js';
 import { INSCRIPCIONES, INSCRIPCIONES_ACCOUNT } from '../sources/inscripciones/index.js';
 import { SHAREPOINT, SHAREPOINT_ACCOUNT } from '../sources/sharepoint/index.js';
 import { SESSION_ACCOUNT, WEBCAMPUS } from '../sources/webcampus/client.js';
@@ -92,7 +92,11 @@ export function iniciarSesion(op: Opciones): Inicio {
   const antes = enCurso?.inicio.catch(() => {});
   if (op.interactivo) marcarVentanaDeLogin('abriendo');
   const intento = antes ? antes.then(() => correr(op, avisarAbierta)) : correr(op, avisarAbierta);
-  const fin = intento.then((r) => { if (r.ok) olvidarRenovacionFallida(); return r; }).finally(() => {
+  const fin = intento.then((r) => {
+    if (r.ok) olvidarRenovacionFallida();
+    else if (!op.interactivo) recordarRenovacionFallida();
+    return r;
+  }).finally(() => {
     if (enCurso === este) enCurso = null;
     if (op.interactivo) marcarVentanaDeLogin('cerrada');
   });

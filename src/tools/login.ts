@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { iniciarSesion, mensajeVentana, type Inicio, type Resultado } from '../auth/login.js';
 import { COMANDO_INSTALAR, elegirNavegador, type Navegador } from '../net/browser.js';
 import { descripcionDescarga, instalarNavegador } from '../net/descargar-navegador.js';
+import { renovacionFallidaReciente } from '../net/session.js';
 import { sinQuery } from '../report/errores.js';
 import type { ToolResult } from './common.js';
 
@@ -105,22 +106,27 @@ export function registerLoginTools(server: McpServer, login: (op: { interactivo:
 
       if (estado.fase === 'abriendo') return esperarVentana(estado, navegador.nombre);
 
-      let silenciosa: Resultado;
-      try {
-        silenciosa = await login({ interactivo: false });
-      } catch (err) {
-        return texto(`No se pudo renovar la sesión: ${motivo(fallo(err))}`, true);
-      }
-      if (silenciosa.ok) {
-        estado = { fase: 'lista', resultado: silenciosa, cuando: Date.now() };
-        return renovada(silenciosa);
+      // Si un intento sin ventana acaba de fallar, otro va a fallar igual y suma hasta 45 s de espera.
+      let antes = 'No se pudo renovar sola hace un momento. ';
+      if (!renovacionFallidaReciente()) {
+        let silenciosa: Resultado;
+        try {
+          silenciosa = await login({ interactivo: false });
+        } catch (err) {
+          return texto(`No se pudo renovar la sesión: ${motivo(fallo(err))}`, true);
+        }
+        if (silenciosa.ok) {
+          estado = { fase: 'lista', resultado: silenciosa, cuando: Date.now() };
+          return renovada(silenciosa);
+        }
+        antes = silenciosa.motivo ? `No se pudo renovar sola (${sinQuery(silenciosa.motivo)}). ` : '';
       }
       const inicio = login({ interactivo: true });
       const abriendo: Abriendo = { fase: 'abriendo', abierta: inicio.abierta ?? Promise.resolve(), fin: inicio.catch(fallo) };
       estado = abriendo;
       void abriendo.abierta.then(() => { if (estado === abriendo) estado = { fase: 'abierta', desde: Date.now() }; });
       void abriendo.fin.then((r) => { estado = { fase: 'lista', resultado: r, cuando: Date.now() }; });
-      return esperarVentana(abriendo, navegador.nombre, silenciosa.motivo ? `No se pudo renovar sola (${sinQuery(silenciosa.motivo)}). ` : '');
+      return esperarVentana(abriendo, navegador.nombre, antes);
     },
   );
 
