@@ -1,15 +1,17 @@
 // Cliente de WebCampus: sesión propia, login en /Login.aspx.
+import * as cheerio from 'cheerio';
 import { keychainStore, SessionClient, type Page, type SessionStore } from '../../net/session.js';
-import { textoPlano } from './parse.js';
 
 export { SessionExpiredError, type Page, type SessionStore } from '../../net/session.js';
 
 export const WEBCAMPUS = 'https://www.webcampus.uade.edu.ar';
 export const SESSION_ACCOUNT = 'webcampus';
 
-// Con un error suyo, WebCampus contesta 200 y una página que solo dice esto. Se mira que no haya nada
-// más: una página sana podría traer la frase escondida.
+// Con un error suyo, WebCampus contesta 200 y una página que solo dice esto. Se mira lo que se ve, y que
+// no haya nada más: una página sana podría traer la frase escondida.
 const NO_PROCESADO = 'No fue posible procesar su solicitud';
+const SOLO_NO_PROCESADO = new RegExp(`^(${NO_PROCESADO.replaceAll(' ', '')})+$`, 'i');
+const NO_SE_VE = 'script, style, noscript, template, [hidden], .d-none, [style*="display:none" i], [style*="display: none" i]';
 export class NoProcesadoError extends Error {
   constructor() {
     super(`WebCampus contestó "${NO_PROCESADO}". Es un error de WebCampus, no del MCP: probá de nuevo más tarde o mirá la página en WebCampus.`);
@@ -17,7 +19,12 @@ export class NoProcesadoError extends Error {
   }
 }
 function revisar(p: Page): Page {
-  if (p.html.includes(NO_PROCESADO) && !textoPlano(p.html).replaceAll(NO_PROCESADO, '').replace(/[.\s]/g, '')) throw new NoProcesadoError();
+  if (!/procesar/i.test(p.html)) return p; // casi todas: no hace falta leerla
+  const $ = cheerio.load(p.html);
+  $(NO_SE_VE).remove();
+  // Sin espacios ni puntos: entre las palabras puede haber un &nbsp;, un salto de línea o un <br>.
+  const texto = (selector: string) => $(selector).text().replace(/[\s.]/g, '');
+  if (SOLO_NO_PROCESADO.test(texto('body') || texto('title'))) throw new NoProcesadoError();
   return p;
 }
 

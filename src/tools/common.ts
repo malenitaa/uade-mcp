@@ -1,5 +1,6 @@
 // Shared helpers for tools: permission check, error handling and Argentine date format.
 import { requirePermission, type Permission } from '../auth/permissions.js';
+import { NoProcesadoError } from '../sources/webcampus/client.js';
 import { PageChangedError } from '../sources/webcampus/parse.js';
 import { avisoDeVersion } from '../aviso-version.js';
 import { alTaparError } from '../report/contexto.js';
@@ -85,7 +86,10 @@ async function responder(
 ): Promise<ToolResult> {
   // Se reporta en el momento y no al final: una lectura a la par puede terminar después de la respuesta.
   const tapados: Error[] = [];
-  const tapar = (err: Error) => { tapados.push(err); void reportarError(err, granted); };
+  const tapar = (err: Error) => {
+    tapados.push(err);
+    if (!(err instanceof NoProcesadoError)) void reportarError(err, granted); // es de WebCampus: no hay nada para arreglar acá
+  };
   try {
     requirePermission(granted, permission);
     const resultado = await alTaparError.run(tapar, fn);
@@ -119,14 +123,18 @@ async function responder(
 
 // Lo de arriba (la respuesta o el error) usó una copia guardada porque UADE cambió la página: va también lo que dice ahora, que
 // puede traer algo más nuevo (una deuda de ayer). La misma página pedida varias veces va una sola.
+// Si WebCampus no pudo procesar el pedido no hay texto que mostrar: va un aviso, una sola vez.
 function textoActual(tapados: Error[]): ToolContent[] {
   const paginas = new Map(tapados.flatMap((e) => (e instanceof PageChangedError && e.texto ? [[`${e.pagina}\n${e.texto}`, { pagina: e.pagina, texto: e.texto }] as const] : [])));
-  return [...paginas.values()].map(({ pagina, texto }) => ({ type: 'text', text: JSON.stringify({
+  const avisos: ToolContent[] = [...paginas.values()].map(({ pagina, texto }) => ({ type: 'text', text: JSON.stringify({
     aviso: `Para lo de arriba se usó una copia guardada de "${pagina}", porque UADE cambió esa página y el MCP todavía no la sabe leer. Acá va el texto de la página ahora, sin procesar: leelo con cuidado, fijate si trae algo más nuevo que la copia y decile al estudiante de dónde sale cada dato.`,
     modoDegradado: true,
     pagina,
     textoSinEstructura: untrusted(pagina, texto),
   }) }));
+  const noProcesado = tapados.find((e) => e instanceof NoProcesadoError);
+  if (noProcesado) avisos.push({ type: 'text', text: `Para lo de arriba se usó una copia guardada, que puede estar desactualizada: decíselo al estudiante. ${noProcesado.message}` });
+  return avisos;
 }
 
 // Saca (y devuelve) las imágenes de un resultado, para mandarlas como contenido aparte.

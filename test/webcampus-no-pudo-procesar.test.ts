@@ -43,6 +43,35 @@ describe('WebCampus no pudo procesar el pedido', () => {
     expect(r.data.actualizado).toBe('19/10/2030 07:00 (copia guardada, no se pudo actualizar: WebCampus no pudo procesar el pedido)');
   });
 
+  it.each([
+    ['webcampus_course_program', { subject: 'MATERIA QUE NO EXISTE' }, 'no está en tu plan'],
+    ['webcampus_course_materials', { idAula: '999999' }, 'No encontré el aula'],
+  ])('%s avisa que miró una copia guardada aunque su respuesta no traiga la fecha de esa copia', async (tool, args, respuesta) => {
+    expect((await s.llamar(tool, args)).textos.join()).not.toContain('copia guardada');
+    for (const p of ['/HistorialAcademico/Plan_Acedemico.aspx', '/HomeWC.aspx', '/Home.aspx']) respuestas[p] = deError;
+    vi.setSystemTime(new Date('2030-10-22T10:00:00Z'));
+    const { texto, textos } = await s.llamar(tool, args);
+    expect(texto).toContain(respuesta);
+    const avisos = textos.filter((t) => /copia guardada.*No fue posible procesar su solicitud/.test(t));
+    expect(avisos).toHaveLength(1); // uno solo, aunque hayan fallado varias páginas
+    expect(textos.join()).not.toContain('cambió');
+  });
+
+  const cuerpo = (html: string) => `<html><head><title>WebCampus</title></head><body>${html}</body></html>`;
+  it.each([
+    ['con otro título', cuerpo(FRASE)],
+    ['con &nbsp;', cuerpo('No fue posible procesar su&nbsp;solicitud.')],
+    ['con un espacio como entidad', cuerpo('No fue posible procesar su&#32;solicitud.')],
+    ['con un salto de línea', cuerpo('No fue posible procesar su\n  solicitud')],
+    ['partida con <br>', cuerpo('No fue posible procesar<br>su solicitud.')],
+    ['solo en el título', `<html><head><title>${FRASE}</title></head><body></body></html>`],
+  ])('se reconoce la frase %s', async (_, html) => {
+    respuestas['/MiContenido/Eventos.aspx'] = () => pagina(html);
+    const r = await agenda();
+    expect(r.isError).toBe(true);
+    expect(r.texto).toContain('Es un error de WebCampus');
+  });
+
   it('vale también para lo que se pide con un formulario', async () => {
     const { WebCampusClient } = await import('../src/sources/webcampus/client.js');
     respuestas['/HistorialAcademico/Plan_Acedemico.aspx'] = deError;
@@ -73,5 +102,19 @@ describe('lo que no es ese error', () => {
   it('una página sana que trae la frase escondida se lee igual', async () => {
     respuestas['/MiContenido/Eventos.aspx'] = () => pagina(fx('eventos.html').replace('</body>', `<div style="display:none">${FRASE}</div></body>`));
     expect((await agenda()).data.eventos).toHaveLength(2);
+  });
+
+  it.each([
+    ['en un comentario', `<!-- ${FRASE} -->`],
+    ['en un elemento oculto', `<div style="display: none">${FRASE}</div>`],
+    ['en un elemento con hidden', `<div hidden>${FRASE}</div>`],
+    ['en un elemento oculto por clase', `<div class="alert d-none">${FRASE}</div>`],
+    ['en un script', `<script>var error = "${FRASE}";</script>`],
+  ])('una agenda sin eventos que trae la frase %s sigue siendo una agenda vacía', async (_, html) => {
+    respuestas['/MiContenido/Eventos.aspx'] = () => pagina(`<body><div id="ctl00_ContentPlaceHolderMain_Pnl_Tabs"></div>${html}</body>`);
+    const r = await agenda();
+    expect(r.isError).toBeFalsy();
+    expect(r.data.actualizado).toBe('19/10/2030 07:00');
+    expect(r.data.modoDegradado).toBeUndefined();
   });
 });
