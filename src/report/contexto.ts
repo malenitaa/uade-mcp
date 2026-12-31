@@ -6,4 +6,10 @@ export const toolActual = new AsyncLocalStorage<string>();
 
 // Los errores que la copia local tapó mientras corre una tool: se contesta con lo guardado, pero hay que
 // contarlos igual. Los avisa src/cache/cache.ts y los atiende `run` (src/tools/common.ts).
-export const alTaparError = new AsyncLocalStorage<(err: Error) => void>();
+export interface CopiaUsada {
+  err: Error;
+  motivo: string;
+  delMcp: boolean; // hay algo para arreglar en el MCP: se reporta
+  leida: string; // cuándo se leyó de UADE (ISO)
+}
+export const alTaparError = new AsyncLocalStorage<(c: CopiaUsada) => void>();
