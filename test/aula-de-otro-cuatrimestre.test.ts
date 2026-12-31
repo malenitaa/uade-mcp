@@ -57,6 +57,26 @@ describe('apuntes de una materia que no es del último cuatrimestre', () => {
     expect((await apuntes('999999')).texto).toContain('UADE cambió la página');
   });
 
+  it.each([
+    ['no se entiende', '<p>otra cosa</p>', 'UADE cambió la página'],
+    ['no se pudo procesar', 'No fue posible procesar su solicitud.', 'No fue posible procesar su solicitud'],
+  ])('si el último cuatrimestre %s, se busca igual en los anteriores; si el aula no aparece, se dice eso', async (_, html, falla) => {
+    periodos['2003'] = () => pagina(html);
+    for (const id of ['920001', '900001']) expect((await apuntes(id)).data.contenido).toEqual([expect.stringContaining('guia.txt')]);
+    const r = await apuntes('999999');
+    expect(r.texto).toContain(falla);
+    expect(r.texto).not.toContain('No encontré el aula');
+  });
+
+  it.each([
+    ['la sesión vencida', () => new Response('x', { status: 401 })],
+    ['WebCampus caído', () => new Response('x', { status: 503 })],
+  ])('con %s en el último cuatrimestre se corta ahí, sin probar los demás', async (_, contestar) => {
+    periodos['2003'] = contestar;
+    expect((await apuntes('900001')).isError).toBe(true);
+    expect(leidos()).toEqual(['2003']);
+  });
+
   it('si WebCampus se cae buscando, se dice eso y no que el aula no existe', async () => {
     periodos['2002'] = () => new Response('x', { status: 503 });
     const r = await apuntes('900001');
