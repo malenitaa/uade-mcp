@@ -107,6 +107,9 @@ describe('lo que no es ese error', () => {
   it.each([
     ['en un comentario', `<!-- ${FRASE} -->`],
     ['en un elemento oculto', `<div style="display: none">${FRASE}</div>`],
+    ['en un elemento oculto, con otros espacios', `<div style="color:red; display:  none">${FRASE}</div>`],
+    ['en un elemento oculto, en mayúsculas', `<div style="DISPLAY : NONE">${FRASE}</div>`],
+    ['en un elemento con visibility', `<div style="visibility:hidden">${FRASE}</div>`],
     ['en un elemento con hidden', `<div hidden>${FRASE}</div>`],
     ['en un elemento oculto por clase', `<div class="alert d-none">${FRASE}</div>`],
     ['en un script', `<script>var error = "${FRASE}";</script>`],

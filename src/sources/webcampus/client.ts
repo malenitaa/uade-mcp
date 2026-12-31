@@ -11,7 +11,8 @@ export const SESSION_ACCOUNT = 'webcampus';
 // no haya nada más: una página sana podría traer la frase escondida.
 const NO_PROCESADO = 'No fue posible procesar su solicitud';
 const SOLO_NO_PROCESADO = new RegExp(`^(${NO_PROCESADO.replaceAll(' ', '')})+$`, 'i');
-const NO_SE_VE = 'script, style, noscript, template, [hidden], .d-none, [style*="display:none" i], [style*="display: none" i]';
+const NO_SE_VE = 'script, style, noscript, template, [hidden], .d-none';
+const ESTILO_OCULTO = /display\s*:\s*none|visibility\s*:\s*hidden/i;
 export class NoProcesadoError extends Error {
   constructor() {
     super(`WebCampus contestó "${NO_PROCESADO}". Es un error de WebCampus, no del MCP: probá de nuevo más tarde o mirá la página en WebCampus.`);
@@ -22,6 +23,7 @@ function revisar(p: Page): Page {
   if (!/procesar/i.test(p.html)) return p; // casi todas: no hace falta leerla
   const $ = cheerio.load(p.html);
   $(NO_SE_VE).remove();
+  $('[style]').filter((_, e) => ESTILO_OCULTO.test($(e).attr('style')!)).remove();
   // Sin espacios ni puntos: entre las palabras puede haber un &nbsp;, un salto de línea o un <br>.
   const texto = (selector: string) => $(selector).text().replace(/[\s.]/g, '');
   if (SOLO_NO_PROCESADO.test(texto('body') || texto('title'))) throw new NoProcesadoError();
