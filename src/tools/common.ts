@@ -123,27 +123,29 @@ async function responder(
 
 // Lo de arriba (la respuesta o el error) usó una copia guardada porque UADE cambió la página: va también lo que dice ahora, que
 // puede traer algo más nuevo (una deuda de ayer). La misma página pedida varias veces va una sola.
-// Con cualquier otra falla no hay texto que mostrar: va un aviso por motivo, con la fecha de la copia más
-// vieja, salvo que la respuesta ya diga esa fecha y ese motivo (`actualizado`).
+// Con cualquier otra falla no hay texto que mostrar: va un aviso por motivo. Los dos llevan la fecha de la
+// copia más vieja; el segundo no va si la respuesta ya la dice (`actualizado` o `avisoDeCopia`).
 function avisosDeCopia(copias: CopiaUsada[], respuesta: ToolContent[]): ToolContent[] {
-  const tapados = copias.map((c) => c.err);
-  const paginas = new Map(tapados.flatMap((e) => (e instanceof PageChangedError && e.texto ? [[`${e.pagina}\n${e.texto}`, { pagina: e.pagina, texto: e.texto }] as const] : [])));
-  const avisos: ToolContent[] = [...paginas.values()].map(({ pagina, texto }) => ({ type: 'text', text: JSON.stringify({
-    aviso: `Para lo de arriba se usó una copia guardada de "${pagina}", porque UADE cambió esa página y el MCP todavía no la sabe leer. Acá va el texto de la página ahora, sin procesar: leelo con cuidado, fijate si trae algo más nuevo que la copia y decile al estudiante de dónde sale cada dato.`,
-    modoDegradado: true,
-    pagina,
-    textoSinEstructura: untrusted(pagina, texto),
-  }) }));
   const dicho = respuesta.map((c) => (c.type === 'text' ? c.text : '')).join('\n');
-  const porMotivo = new Map<string, string>();
+  const paginas = new Map<string, string>();
+  const motivos = new Map<string, string | null>(); // null: ya está dicho
   for (const { err, motivo, leida } of [...copias].sort((a, b) => a.leida.localeCompare(b.leida))) {
-    if (err instanceof PageChangedError && err.texto) continue; // ya va arriba, con el texto actual
     const fecha = actualizadoEnBuenosAires(leida);
-    if (porMotivo.has(motivo) || (dicho.includes(fecha) && dicho.includes(motivo))) continue;
-    porMotivo.set(motivo, `Para lo de arriba se usó una copia guardada el ${fecha}, que puede estar desactualizada. No se pudo actualizar: ${motivo}. Decíselo al estudiante.${err instanceof NoProcesadoError ? ` ${err.message}` : ''}`);
+    if (err instanceof PageChangedError && err.texto) {
+      const clave = `${err.pagina}\n${err.texto}`;
+      if (!paginas.has(clave)) paginas.set(clave, JSON.stringify({
+        aviso: `Para lo de arriba se usó una copia guardada de "${err.pagina}", del ${fecha}, porque UADE cambió esa página y el MCP todavía no la sabe leer. Acá va el texto de la página ahora, sin procesar: leelo con cuidado, fijate si trae algo más nuevo que la copia y decile al estudiante de dónde sale cada dato.`,
+        modoDegradado: true,
+        pagina: err.pagina,
+        textoSinEstructura: untrusted(err.pagina, err.texto),
+      }));
+    } else if (!motivos.has(motivo)) {
+      // Las dos frases enteras (src/cache/cache.ts y src/tools/ventanas.ts): la fecha y el motivo sueltos podrían ser de otra cosa.
+      const yaDicho = ['copia guardada, ', ''].some((x) => dicho.includes(`${fecha} (${x}no se pudo actualizar: ${motivo})`));
+      motivos.set(motivo, yaDicho ? null : `Para lo de arriba se usó una copia guardada el ${fecha}, que puede estar desactualizada. No se pudo actualizar: ${motivo}. Decíselo al estudiante.${err instanceof NoProcesadoError ? ` ${err.message}` : ''}`);
+    }
   }
-  for (const text of porMotivo.values()) avisos.push({ type: 'text', text });
-  return avisos;
+  return [...paginas.values(), ...motivos.values()].flatMap((text) => (text ? [{ type: 'text' as const, text }] : []));
 }
 
 // Saca (y devuelve) las imágenes de un resultado, para mandarlas como contenido aparte.
