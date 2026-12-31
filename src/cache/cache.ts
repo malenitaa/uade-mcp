@@ -147,9 +147,10 @@ export class Cache {
       const viejo = this.enabled ? this.load()[key] : undefined;
       if (!viejo) throw err;
       const { motivo, delMcp } = motivoDe(err);
-      // El de WebCampus también: quien usa la copia sin mostrar su `actualizado` no diría que es vieja.
-      if (delMcp || (err as Error).name === 'NoProcesadoError') alTaparError.getStore()?.(err as Error);
-      return { value: viejo.value as T, actualizado: `${new Date(viejo.at).toISOString()} (copia guardada, no se pudo actualizar: ${motivo})` };
+      const leida = new Date(viejo.at).toISOString();
+      // Siempre: quien usa la copia sin mostrar su `actualizado` no diría que es vieja.
+      alTaparError.getStore()?.({ err: err as Error, motivo, delMcp, leida });
+      return { value: viejo.value as T, actualizado: `${leida} (copia guardada, no se pudo actualizar: ${motivo})` };
     }
     const at = this.now();
     // Si mientras se pedía alguien borró o cambió la clave (logout), esto es de la sesión anterior:

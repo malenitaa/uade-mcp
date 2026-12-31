@@ -3,7 +3,7 @@ import { requirePermission, type Permission } from '../auth/permissions.js';
 import { NoProcesadoError } from '../sources/webcampus/client.js';
 import { PageChangedError } from '../sources/webcampus/parse.js';
 import { avisoDeVersion } from '../aviso-version.js';
-import { alTaparError } from '../report/contexto.js';
+import { alTaparError, type CopiaUsada } from '../report/contexto.js';
 import { reportarError, sinQuery } from '../report/errores.js';
 import { untrusted } from '../untrusted.js';
 
@@ -85,10 +85,10 @@ async function responder(
   fn: () => Promise<unknown>,
 ): Promise<ToolResult> {
   // Se reporta en el momento y no al final: una lectura a la par puede terminar después de la respuesta.
-  const tapados: Error[] = [];
-  const tapar = (err: Error) => {
-    tapados.push(err);
-    if (!(err instanceof NoProcesadoError)) void reportarError(err, granted); // es de WebCampus: no hay nada para arreglar acá
+  const tapados: CopiaUsada[] = [];
+  const tapar = (c: CopiaUsada) => {
+    tapados.push(c);
+    if (c.delMcp) void reportarError(c.err, granted);
   };
   try {
     requirePermission(granted, permission);
@@ -97,34 +97,36 @@ async function responder(
     const data = compact(toArgentineDates(resultado));
     const content: ToolContent[] = [{ type: 'text', text: typeof data === 'string' ? data : JSON.stringify(data) }];
     for (const i of imagenes) content.push({ type: 'image', data: i.base64, mimeType: i.mimeType });
-    content.push(...textoActual(tapados));
+    content.push(...avisosDeCopia(tapados, content));
     return { content };
   } catch (err) {
     // Modo degradado: si UADE cambió una página, se devuelve igual su texto plano, marcado como
     // sin estructura, para que el agente pueda responder mientras se actualiza el parser.
     if (err instanceof PageChangedError && err.texto) {
       void reportarError(err, granted);
-      return {
-        content: [{ type: 'text', text: JSON.stringify({
-          aviso: `${err.message} Mientras tanto, abajo va el texto de la página sin procesar: leelo con cuidado y decile al estudiante que la respuesta puede estar incompleta.`,
-          modoDegradado: true,
-          pagina: err.pagina,
-          textoSinEstructura: untrusted(err.pagina, err.texto),
-        }) }, ...textoActual(tapados)],
-      };
+      const content: ToolContent[] = [{ type: 'text', text: JSON.stringify({
+        aviso: `${err.message} Mientras tanto, abajo va el texto de la página sin procesar: leelo con cuidado y decile al estudiante que la respuesta puede estar incompleta.`,
+        modoDegradado: true,
+        pagina: err.pagina,
+        textoSinEstructura: untrusted(err.pagina, err.texto),
+      }) }];
+      return { content: [...content, ...avisosDeCopia(tapados, content)] };
     }
     // Si la persona activó los reportes, se avisa al proyecto (sin datos); nunca frena la respuesta.
     void reportarError(err, granted);
     // Error messages are already in Spanish: they are meant to be relayed to the student as is.
     // El error puede salir de una copia vieja ("no está en tu plan"): también va el texto actual.
-    return { content: [{ type: 'text', text: sinQuery((err as Error).message) }, ...textoActual(tapados)], isError: true };
+    const content: ToolContent[] = [{ type: 'text', text: sinQuery((err as Error).message) }];
+    return { content: [...content, ...avisosDeCopia(tapados, content)], isError: true };
   }
 }
 
 // Lo de arriba (la respuesta o el error) usó una copia guardada porque UADE cambió la página: va también lo que dice ahora, que
 // puede traer algo más nuevo (una deuda de ayer). La misma página pedida varias veces va una sola.
-// Si WebCampus no pudo procesar el pedido no hay texto que mostrar: va un aviso, una sola vez.
-function textoActual(tapados: Error[]): ToolContent[] {
+// Con cualquier otra falla no hay texto que mostrar: va un aviso por motivo, con la fecha de la copia más
+// vieja, salvo que la respuesta ya diga esa fecha y ese motivo (`actualizado`).
+function avisosDeCopia(copias: CopiaUsada[], respuesta: ToolContent[]): ToolContent[] {
+  const tapados = copias.map((c) => c.err);
   const paginas = new Map(tapados.flatMap((e) => (e instanceof PageChangedError && e.texto ? [[`${e.pagina}\n${e.texto}`, { pagina: e.pagina, texto: e.texto }] as const] : [])));
   const avisos: ToolContent[] = [...paginas.values()].map(({ pagina, texto }) => ({ type: 'text', text: JSON.stringify({
     aviso: `Para lo de arriba se usó una copia guardada de "${pagina}", porque UADE cambió esa página y el MCP todavía no la sabe leer. Acá va el texto de la página ahora, sin procesar: leelo con cuidado, fijate si trae algo más nuevo que la copia y decile al estudiante de dónde sale cada dato.`,
@@ -132,8 +134,15 @@ function textoActual(tapados: Error[]): ToolContent[] {
     pagina,
     textoSinEstructura: untrusted(pagina, texto),
   }) }));
-  const noProcesado = tapados.find((e) => e instanceof NoProcesadoError);
-  if (noProcesado) avisos.push({ type: 'text', text: `Para lo de arriba se usó una copia guardada, que puede estar desactualizada: decíselo al estudiante. ${noProcesado.message}` });
+  const dicho = respuesta.map((c) => (c.type === 'text' ? c.text : '')).join('\n');
+  const porMotivo = new Map<string, string>();
+  for (const { err, motivo, leida } of [...copias].sort((a, b) => a.leida.localeCompare(b.leida))) {
+    if (err instanceof PageChangedError && err.texto) continue; // ya va arriba, con el texto actual
+    const fecha = actualizadoEnBuenosAires(leida);
+    if (porMotivo.has(motivo) || (dicho.includes(fecha) && dicho.includes(motivo))) continue;
+    porMotivo.set(motivo, `Para lo de arriba se usó una copia guardada el ${fecha}, que puede estar desactualizada. No se pudo actualizar: ${motivo}. Decíselo al estudiante.${err instanceof NoProcesadoError ? ` ${err.message}` : ''}`);
+  }
+  for (const text of porMotivo.values()) avisos.push({ type: 'text', text });
   return avisos;
 }
 
