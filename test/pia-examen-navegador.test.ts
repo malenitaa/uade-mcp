@@ -4,7 +4,7 @@
 // Aranceles" si PIA saltea los términos) y no manda nada ahí.
 import { createServer, type Server } from 'node:http';
 import { readFileSync } from 'node:fs';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { chromium, type BrowserContext } from 'playwright-core';
 import { elegirNavegador } from '../src/net/browser.js';
 import { llevarAFinalExamen } from '../src/sources/pia/navegador-examen.js';
@@ -18,7 +18,7 @@ const CODIGO_VALIDO = '9.9.131';
 interface Post { path: string; body: URLSearchParams }
 let server: Server;
 let origen: string;
-let ctx: BrowserContext | null = null;
+let ctx: BrowserContext;
 const posts: Post[] = [];
 let carritoVaA: 'terminos' | 'aranceles' = 'terminos';
 
@@ -60,18 +60,21 @@ beforeAll(async () => {
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const addr = server.address();
   origen = `http://127.0.0.1:${typeof addr === 'object' && addr ? addr.port : 0}`;
-  if (navegador) ctx = await chromium.launchPersistentContext('', { executablePath: navegador.ruta, headless: true });
 }, 60_000);
-afterAll(async () => { await ctx?.close(); server.close(); });
+afterAll(() => { server.close(); });
 
 const link = () => `${origen}/PIA/Vistas/Inscripcion/InscripcionAgregar.aspx?param=FICTICIO`;
 const botones = () => posts.map((p) => [...p.body.keys()].find((k) => /\$(btn[A-Za-z]+|ctl01)(\.x)?$/.test(k))?.replace(/\.x$/, '').split('$').pop());
 
 describe.skipIf(!navegador)('recorrido por el PIA de exámenes hasta términos y condiciones o aranceles', { timeout: 60_000 }, () => {
+  // Un navegador por test: Brave sin ventana se apaga solo a los 30 segundos (#185).
+  beforeEach(async () => { ctx = await chromium.launchPersistentContext('', { executablePath: navegador!.ruta, headless: true }); }, 60_000);
+  afterEach(() => ctx.close());
+
   it('resuelve la materia, busca, pide confirmación con la clase elegida, agrega, confirma el carrito y se detiene en términos y condiciones', async () => {
     posts.length = 0;
     carritoVaA = 'terminos';
-    const page = await ctx!.newPage();
+    const page = await ctx.newPage();
     let resumen = '';
     const r = await llevarAFinalExamen(page, link(), { codigo: CODIGO_VALIDO, clase: '21975' }, async (t) => { resumen = t; return true; }, origen);
     expect(resumen).toContain('clase 21975 · SEDE CENTRO · JUEVES 15:30 - 18:15 · examen 12/11/2031 · vacantes 56');
@@ -94,7 +97,7 @@ describe.skipIf(!navegador)('recorrido por el PIA de exámenes hasta términos y
   it('si PIA saltea los términos y va directo a aranceles, los lee y se detiene ahí', async () => {
     posts.length = 0;
     carritoVaA = 'aranceles';
-    const page = await ctx!.newPage();
+    const page = await ctx.newPage();
     const r = await llevarAFinalExamen(page, link(), { codigo: CODIGO_VALIDO, clase: '21975' }, async () => true, origen);
     expect(r.pantalla).toBe('aranceles');
     expect(r.terminos).toBeNull();
@@ -109,7 +112,7 @@ describe.skipIf(!navegador)('recorrido por el PIA de exámenes hasta términos y
 
   it('con varias clases y sin elegir una, lo dice; con la segunda elegida, va por esa', async () => {
     posts.length = 0;
-    const page = await ctx!.newPage();
+    const page = await ctx.newPage();
     await expect(llevarAFinalExamen(page, link(), { codigo: CODIGO_VALIDO }, async () => true, origen)).rejects.toThrow('hace falta elegir una (classNumber): clase 21975');
     expect(botones()).toEqual(['ctl01', 'btnBuscar']);
     posts.length = 0;
@@ -121,7 +124,7 @@ describe.skipIf(!navegador)('recorrido por el PIA de exámenes hasta términos y
 
   it('si mientras la persona confirma las filas cambian de orden, se agrega la clase confirmada y no la que quedó en su lugar', async () => {
     posts.length = 0;
-    const page = await ctx!.newPage();
+    const page = await ctx.newPage();
     const invertir = () => page.evaluate(() => {
       const filas = Array.from(document.querySelectorAll('[id*="grdClaseInscripcion"] tr')).filter((tr) => tr.querySelector('input[name$="$btnAgregarCarrito"]'));
       filas[0]!.parentElement!.insertBefore(filas[1]!, filas[0]!);
@@ -135,7 +138,7 @@ describe.skipIf(!navegador)('recorrido por el PIA de exámenes hasta términos y
 
   it('si mientras la persona confirma la pantalla pasa a mostrar otra clase, no se agrega nada y lo dice', async () => {
     posts.length = 0;
-    const page = await ctx!.newPage();
+    const page = await ctx.newPage();
     const otraClase = () => page.evaluate(() => { for (const td of Array.from(document.querySelectorAll('[id*="grdClaseInscripcion"] td'))) if (td.textContent === '21975') td.textContent = '31111'; });
     await expect(llevarAFinalExamen(page, link(), { codigo: CODIGO_VALIDO, clase: '21975' }, async () => { await otraClase(); return true; }, origen)).rejects.toThrow('La pantalla de PIA cambió mientras confirmabas');
     expect(posts.some((p) => [...p.body.keys()].some((k) => /btnAgregarCarrito|btnConfirmarCarrito/.test(k)))).toBe(false);
@@ -144,7 +147,7 @@ describe.skipIf(!navegador)('recorrido por el PIA de exámenes hasta términos y
 
   it('si PIA renombra la columna de la clase, no pide confirmación a ciegas ni agrega nada', async () => {
     posts.length = 0;
-    const page = await ctx!.newPage();
+    const page = await ctx.newPage();
     await page.route('**/InscripcionExamenSeleccionarClase.aspx*', async (ruta) => {
       const resp = await ruta.fetch();
       await ruta.fulfill({ response: resp, body: (await resp.text()).replace(/<th([^>]*)>\s*Clase\s*<\/th>/i, '<th$1>Curso</th>') });
@@ -158,7 +161,7 @@ describe.skipIf(!navegador)('recorrido por el PIA de exámenes hasta términos y
 
   it('si la persona no confirma, o la materia no tiene clases de examen, no se agrega nada', async () => {
     posts.length = 0;
-    const page = await ctx!.newPage();
+    const page = await ctx.newPage();
     await expect(llevarAFinalExamen(page, link(), { codigo: CODIGO_VALIDO, clase: '21975' }, async () => false, origen)).rejects.toThrow('No confirmaste');
     await expect(llevarAFinalExamen(page, link(), { codigo: '9.9.999' }, async () => true, origen)).rejects.toThrow('no muestra clases de examen para 9.9.999');
     await expect(llevarAFinalExamen(page, 'https://evil.example/PIA/Vistas/Inscripcion/InscripcionAgregar.aspx?param=x', { codigo: CODIGO_VALIDO }, async () => true, origen)).rejects.toThrow('no es de PIA');
