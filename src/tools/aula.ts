@@ -3,7 +3,7 @@
 import { cache, TTL } from '../cache/cache.js';
 import { ErrorDeUso } from '../error-de-uso.js';
 import { NoProcesadoError } from '../sources/webcampus/client.js';
-import type { WebCampus } from '../sources/webcampus/index.js';
+import { PeriodoInexistente, type WebCampus } from '../sources/webcampus/index.js';
 import { PageChangedError, type Aula } from '../sources/webcampus/parse.js';
 
 // Un cuatrimestre que falla por algo suyo no frena la búsqueda en los demás. Con la sesión vencida o sin
@@ -31,6 +31,7 @@ export async function buscarAula(wc: WebCampus, idAula: string): Promise<Aula> {
       const aula = value.aulas.find((a) => a.idAula === idAula);
       if (aula) return aula;
     } catch (err) {
+      if (err instanceof PeriodoInexistente) continue; // salió del menú: no es una falla, ahí no hay nada que buscar
       if (!soloEse(err)) throw err;
       falla ??= err;
     }

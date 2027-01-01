@@ -14,13 +14,15 @@ const PERIODOS: Record<string, () => Response> = {
   '2001': () => pagina(cursada),
 };
 let periodos: typeof PERIODOS;
+let menu: string[]; // los períodos que muestra el menú de WebCampus
 let s: Simulada;
 const leidos = () => s.pedidos.flatMap((p) => /\/Home\.aspx\?Periodo=(\d+)/.exec(p)?.[1] ?? []);
 
 beforeEach(async () => {
   periodos = { ...PERIODOS };
+  menu = ['2003', '2002', '2001'];
   s = await levantar((u) => {
-    if (u.origin === WC && u.pathname === '/HomeWC.aspx') return pagina(['2003', '2002', '2001'].map((p) => `<a href="/Principal.aspx?MenuItemId=0&amp;Periodo=${p}">Período ${p}</a>`).join(''));
+    if (u.origin === WC && u.pathname === '/HomeWC.aspx') return pagina(menu.map((p) => `<a href="/Principal.aspx?MenuItemId=0&amp;Periodo=${p}">Período ${p}</a>`).join(''));
     if (u.origin === WC && u.pathname === '/Home.aspx') return periodos[u.searchParams.get('Periodo')!]!();
     if (u.hostname !== 'uadeeduar.sharepoint.com') return undefined;
     const p = decodeURIComponent(u.pathname);
@@ -75,6 +77,14 @@ describe('apuntes de una materia que no es del último cuatrimestre', () => {
     periodos['2003'] = contestar;
     expect((await apuntes('900001')).isError).toBe(true);
     expect(leidos()).toEqual(['2003']);
+  });
+
+  it('un cuatrimestre que salió del menú después de guardar la lista no frena la búsqueda', async () => {
+    await s.llamar('webcampus_terms'); // guarda la lista con los tres
+    menu = ['2003', '2001'];
+    expect((await apuntes('900001')).data.contenido).toEqual([expect.stringContaining('guia.txt')]);
+    expect((await apuntes('999999')).texto).toBe('No encontré el aula 999999 en tus cursos.');
+    expect(leidos()).toEqual(['2003', '2001']);
   });
 
   it('si WebCampus se cae buscando, se dice eso y no que el aula no existe', async () => {
