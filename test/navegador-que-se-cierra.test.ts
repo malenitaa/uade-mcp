@@ -114,20 +114,30 @@ describe('renovar la sesión sin ventana', () => {
     expect(v).toHaveLength(1);
   });
 
-  it('abrirlo de nuevo no suma otros 45 segundos de espera por Microsoft', async () => {
+  // Un solo tope de 45 segundos entre las dos aperturas, se cierre esperando a Microsoft o antes, en la primera carga.
+  it.each(['esperando a Microsoft', 'en la primera carga'])('si se cierra %s, la segunda apertura tiene solo el tiempo que queda', async (donde) => {
     vi.useFakeTimers({ toFake: ['Date'] });
-    const topes: number[] = [];
-    navegador(['www', null], () => {}, 31_000);
+    const enLaCarga = donde === 'en la primera carga';
+    navegador([enLaCarga ? null : 'www', null], () => {}, 31_000);
     const abrir = amb.abrir!;
+    type Op = { timeout?: number } | undefined;
+    const segunda: Record<string, number | undefined> = {};
+    let aperturas = 0;
     amb.abrir = () => {
-      const ctx = abrir() as { pages: () => { waitForURL: (ok: unknown, op: { timeout: number }) => Promise<void> }[] };
+      const ctx = abrir() as { pages: () => { goto: (u: string, op?: Op) => Promise<void>; click: (s: string, op?: Op) => Promise<void>; waitForURL: (ok: unknown, op?: Op) => Promise<void> }[] };
       const page = ctx.pages()[0]!;
-      const esperar = page.waitForURL;
-      page.waitForURL = (ok, op) => { topes.push(op.timeout); return esperar(ok, op); };
+      const { goto, click, waitForURL } = page;
+      if (++aperturas === 1) {
+        if (enLaCarga) page.goto = async () => { vi.setSystemTime(Date.now() + 31_000); throw new Error(`page.goto: ${CERRADO}`); };
+        return ctx;
+      }
+      page.goto = (u, op) => { segunda.goto ??= op?.timeout; return goto(u); };
+      page.click = (s, op) => { segunda.click ??= op?.timeout; return click(s); };
+      page.waitForURL = (ok, op) => { segunda.waitForURL ??= op?.timeout; return waitForURL(ok); };
       return ctx;
     };
-    await entrar();
-    expect(topes.slice(0, 2)).toEqual([45_000, 14_000]);
+    expect((await entrar()).guardadas).toEqual(LAS_TRES);
+    expect(segunda).toEqual({ goto: 14_000, click: 10_000, waitForURL: 14_000 });
   });
 });
 
@@ -190,6 +200,12 @@ describe('leer Teams', () => {
     await expect(leer()).rejects.toMatchObject({ name: 'TeamsLoginError' });
     expect(aperturas()).toBe(1);
     expect(existsSync(perfil)).toBe(false);
+  });
+
+  it('si mientras estaba cerrado el perfil pasó a ser otro (logout y otra sesión), no lee con ese', async () => {
+    const aperturas = teams([CERRADO, null], () => { rmSync(perfil, { recursive: true }); mkdirSync(join(perfil, 'Default'), { recursive: true }); });
+    await expect(leer()).rejects.toMatchObject({ name: 'TeamsLoginError' });
+    expect(aperturas()).toBe(1);
   });
 
   it('con una copia guardada, el motivo es que se cerró el navegador', async () => {

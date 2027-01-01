@@ -48,7 +48,7 @@ export function borrarPerfil(): void {
 }
 
 // Cuál es la carpeta del perfil: si un logout la borra y el navegador la vuelve a crear, es otra.
-function idDelPerfil(): string | null {
+export function idDelPerfil(): string | null {
   const s = statSync(browserProfileDir(), { throwIfNoEntry: false });
   return s ? `${s.ino}/${s.birthtimeMs}` : null;
 }
@@ -172,7 +172,10 @@ async function correr(op: Opciones, avisarAbierta: () => void): Promise<Resultad
     return null;
   };
   let propia = true;
-  let hasta: number | undefined; // el tope de WebCampus es uno solo, aunque haya que abrir el navegador de nuevo
+  // El tope de WebCampus es uno solo, aunque haya que abrir el navegador de nuevo: la segunda vez queda el resto.
+  const empezo = Date.now();
+  let hasta: number | undefined;
+  const resto = (max: number) => (hasta === undefined ? max : Math.max(1, Math.min(max, hasta - Date.now())));
   // La ventana que cierra la persona no se vuelve a abrir.
   const hayQueReabrir = (err: unknown) => propia && !op.interactivo && seCerroSolo(err);
   // Entra a los sitios que falten: si hubo que abrir el navegador de nuevo, sigue desde donde quedó.
@@ -189,13 +192,14 @@ async function correr(op: Opciones, avisarAbierta: () => void): Promise<Resultad
     if (op.interactivo) avisarAbierta();
     try {
       if (!guardadas.includes('WebCampus')) {
-        await page.goto(`${WEBCAMPUS}/Login.aspx`);
+        await page.goto(`${WEBCAMPUS}/Login.aspx`, { timeout: resto(30_000) });
         if (op.interactivo) await page.bringToFront().catch(() => {});
         // El botón "Entrar" solo redirige al login de Microsoft; no manda credenciales.
-        await page.click('#ctl00_ContentPlaceHolderMain_btnEntrar', { timeout: 10_000 }).catch(() => {});
+        await page.click('#ctl00_ContentPlaceHolderMain_btnEntrar', { timeout: resto(10_000) }).catch(() => {});
         try {
-          hasta ??= Date.now() + (op.interactivo ? INTERACTIVO_MS : SILENCIOSO_MS);
-          await page.waitForURL((u) => u.origin === WEBCAMPUS && /\/homewc\.aspx$/i.test(u.pathname), { timeout: Math.max(1, hasta - Date.now()) });
+          const tope = op.interactivo ? INTERACTIVO_MS : SILENCIOSO_MS;
+          hasta ??= Date.now() + tope;
+          await page.waitForURL((u) => u.origin === WEBCAMPUS && /\/homewc\.aspx$/i.test(u.pathname), { timeout: resto(tope) });
         } catch (err) {
           if (hayQueReabrir(err)) throw err;
           return {
@@ -273,6 +277,7 @@ async function correr(op: Opciones, avisarAbierta: () => void): Promise<Resultad
         log(motivo);
         return { ok: guardadas.length > 0, guardadas, motivo };
       }
+      hasta ??= empezo + SILENCIOSO_MS; // se cerró en la primera carga, antes de empezar a contar
       log('El navegador se cerró solo: se abre de nuevo una vez.');
     }
   }
