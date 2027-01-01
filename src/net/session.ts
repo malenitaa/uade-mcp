@@ -2,6 +2,7 @@
 // (allowlist + lista negra). Si la sesión venció no reintenta: pide `uade-mcp login`.
 import { loadSession, sesionActual, updateSession } from '../auth/store.js';
 import { comando } from '../comando.js';
+import { conMotivo } from '../error-de-uso.js';
 import { mergeCookies, safeFetch } from './http.js';
 import { DENY_RULES, PolicyError } from './policy.js';
 
@@ -181,7 +182,7 @@ export class SessionClient {
     const enLoginMicrosoft = res.url.origin === 'https://login.microsoftonline.com';
     if (enLoginMicrosoft || (res.url.origin === this.site.origin && this.site.esLogin(res.url)) || res.status === 401) {
       // Un sitio sin login propio no se arregla con `login`: el link que nos dieron no alcanzó.
-      if (this.site.sesionPorUrl) throw new Error(`${this.site.nombre} rechazó el acceso (${res.status}). El link de la ventana de inscripción no alcanzó para entrar.`);
+      if (this.site.sesionPorUrl) throw conMotivo(new Error(`${this.site.nombre} rechazó el acceso (${res.status}). El link de la ventana de inscripción no alcanzó para entrar.`), `${this.site.nombre} rechazó el acceso (${res.status})`);
       throw new SessionExpiredError(this.site.nombre);
     }
     if (res.status >= 400) throw new EstadoHttpError(this.site.nombre, res.status);

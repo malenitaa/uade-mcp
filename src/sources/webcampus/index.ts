@@ -26,7 +26,7 @@ import {
   type Historial,
   type Periodo,
 } from './parse.js';
-import { ErrorDeUso } from '../../error-de-uso.js';
+import { conMotivo, ErrorDeUso } from '../../error-de-uso.js';
 
 const ID = /^\d{1,12}$/;
 
@@ -56,7 +56,7 @@ export class WebCampus {
   async cursada(periodo?: string): Promise<{ periodo: Periodo; aulas: Aula[] }> {
     const periodos = await this.periodos();
     const p = periodo ? periodos.find((x) => x.id === periodo) : periodos[0];
-    if (!p) throw new Error(periodo ? `No existe el período ${periodo}` : 'No se encontraron períodos');
+    if (!p) throw periodo ? conMotivo(new ErrorDeUso(`No existe el período ${periodo}`), 'ese período ya no está en el menú de WebCampus') : new Error('No se encontraron períodos');
     return { periodo: p, aulas: parseCursada((await this.client.get(`/Home.aspx?Periodo=${p.id}`)).html) };
   }
 
@@ -197,7 +197,8 @@ export class WebCampus {
   async oferta(linkProgramacion: string, materia: string): Promise<ClaseOfertada[]> {
     const inicial = parseOferta((await this.client.get(linkProgramacion)).html);
     if (!inicial.materias.some((m) => m.codigo === materia)) {
-      throw new ErrorDeUso(`La materia ${materia} no está en la programación de tu carrera para este cuatrimestre.`);
+      const motivo = `La materia ${materia} no está en la programación de tu carrera para este cuatrimestre`;
+      throw conMotivo(new ErrorDeUso(`${motivo}.`), motivo);
     }
     const ddl = Object.keys(inicial.form).find((k) => k.endsWith('$ddlMateria'));
     if (!ddl) throw new Error('No encontré el filtro de materia en la Programación de Clases.');

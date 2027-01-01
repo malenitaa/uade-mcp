@@ -8,3 +8,7 @@ export class ErrorDeUso extends Error {
     this.name = 'ErrorDeUso';
   }
 }
+
+// Le pone a un error el motivo que se muestra si se contesta con una copia guardada (src/cache/cache.ts).
+// Es un texto fijo del MCP: nunca algo que escribió UADE ni una ruta o un link.
+export const conMotivo = <E extends Error>(err: E, motivo: string): E => Object.assign(err, { motivo });

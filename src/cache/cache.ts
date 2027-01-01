@@ -37,14 +37,22 @@ const mismaClave = (a: Buffer | null | undefined, b: Buffer | null | undefined):
   a !== undefined && b !== undefined && (a === null || b === null ? a === b : a.equals(b));
 
 // Por qué no se pudo refrescar. `delMcp`: UADE contestó y lo que falló es leerlo, así que hay algo para
-// arreglar acá. Una demora o un corte no llegan como TypeError: los traduce safeFetch.
+// arreglar acá. Una demora o un corte no son un TypeError: safeFetch los traduce y les deja solo el nombre.
+// "UADE no respondió" va solo si no respondió: si contestó otra cosa, esperar a que vuelva no lo arregla.
 function motivoDe(err: unknown): { motivo: string; delMcp: boolean } {
   const e = err instanceof Error ? err : new Error();
-  if (e.name === 'SessionExpiredError') return { motivo: 'sesión vencida', delMcp: false };
+  if (e.name === 'SessionExpiredError' || e.name === 'TeamsLoginError') return { motivo: 'sesión vencida', delMcp: false };
   if (e.name === 'PageChangedError') return { motivo: 'UADE cambió la página y el MCP todavía no la sabe leer', delMcp: true };
   if (e.name === 'NoProcesadoError') return { motivo: 'WebCampus no pudo procesar el pedido', delMcp: false };
   if ([TypeError, ReferenceError, RangeError, SyntaxError, ArchivoDanadoError].some((T) => e instanceof T)) return { motivo: 'el MCP no pudo leer la respuesta', delMcp: true };
-  return { motivo: 'UADE no respondió', delMcp: false };
+  // El mensaje entero no se muestra: puede traer texto de PIA o una ruta de esta compu (ver conMotivo).
+  const propio = (e as { motivo?: string }).motivo;
+  if (propio) return { motivo: propio, delMcp: false };
+  const estado = /^[\w. ]+ respondió (\d{3})(?= para |$)/.exec(e.message)?.[1]; // EstadoHttpError y los que arman el mismo texto
+  if (estado?.startsWith('5') || ['TimeoutError', 'TypeError'].includes(e.name) || /^page\.goto: net::ERR_/.test(e.message)) return { motivo: 'UADE no respondió', delMcp: false };
+  if (estado) return { motivo: `UADE contestó con un error (${estado})`, delMcp: false };
+  if (e.name === 'PolicyError') return { motivo: e.message === 'respuesta demasiado grande' ? 'la respuesta es más grande de lo que el MCP puede leer' : 'el MCP no permite ese pedido', delMcp: false };
+  return { motivo: 'hubo una falla que el MCP no reconoce', delMcp: false };
 }
 
 const keychainKey: KeyStore = {

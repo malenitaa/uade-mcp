@@ -3,7 +3,7 @@
 // de cada materia (los apuntes que comparte el docente en Teams). La sesión de SharePoint (rtFa) abre
 // todo Microsoft 365, por eso se acota a esos sitios a conciencia.
 import { keychainStore, loginCommand, SessionClient, type SessionStore } from '../../net/session.js';
-import { ErrorDeUso } from '../../error-de-uso.js';
+import { conMotivo, ErrorDeUso } from '../../error-de-uso.js';
 
 export const SHAREPOINT = 'https://uadeeduar.sharepoint.com';
 export const SHAREPOINT_ACCOUNT = 'sharepoint';
@@ -105,7 +105,7 @@ export class SharePointClient extends SessionClient {
     const page = await this.get(u.pathname + u.search);
     if (!(page.bytes[0] === 0x25 && page.bytes[1] === 0x50)) {
       // ErrorDeUso: el comando puede llevar una ruta de esta compu y no tiene que ir en el reporte de errores.
-      throw new ErrorDeUso(`SharePoint no devolvió un PDF (puede que la sesión de SharePoint haya vencido: corré ${loginCommand()}).`);
+      throw conMotivo(new ErrorDeUso(`SharePoint no devolvió un PDF (puede que la sesión de SharePoint haya vencido: corré ${loginCommand()}).`), 'SharePoint no devolvió un PDF');
     }
     return page.bytes;
   }
