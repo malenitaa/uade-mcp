@@ -10,7 +10,7 @@
 import { existsSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium, type BrowserContext, type Page } from 'playwright-core';
-import { findBrowser } from '../net/browser.js';
+import { findBrowser, NavegadorCerrado, seCerroSolo } from '../net/browser.js';
 import { marcarVentanaDeLogin, olvidarRenovacionFallida, recordarRenovacionFallida } from '../net/session.js';
 import { INSCRIPCIONES, INSCRIPCIONES_ACCOUNT } from '../sources/inscripciones/index.js';
 import { SHAREPOINT, SHAREPOINT_ACCOUNT } from '../sources/sharepoint/index.js';
@@ -171,79 +171,109 @@ async function correr(op: Opciones, avisarAbierta: () => void): Promise<Resultad
     if (sesionActual(SESSION_ACCOUNT) !== sesion && (!op.interactivo || guardadas.length > 0)) return { ok: true, guardadas, motivo: 'otro programa ya guardó una sesión nueva' };
     return null;
   };
-  const propia = !ventana;
-  const ctx: BrowserContext = ventana ?? (await chromium.launchPersistentContext(browserProfileDir(), {
-    executablePath,
-    headless: !op.interactivo,
-    ignoreDefaultArgs: SIN_LLAVERO_FALSO,
-    args: ARGS_NAVEGADOR,
-  }));
-  perfil ??= idDelPerfil(); // la primera vez, la carpeta la crea el navegador
-  const page = propia ? (ctx.pages()[0] ?? (await ctx.newPage())) : await ctx.newPage();
-  if (op.interactivo) avisarAbierta();
-  try {
-    await page.goto(`${WEBCAMPUS}/Login.aspx`);
-    if (op.interactivo) await page.bringToFront().catch(() => {});
-    // El botón "Entrar" solo redirige al login de Microsoft; no manda credenciales.
-    await page.click('#ctl00_ContentPlaceHolderMain_btnEntrar', { timeout: 10_000 }).catch(() => {});
+  let propia = true;
+  let hasta: number | undefined; // el tope de WebCampus es uno solo, aunque haya que abrir el navegador de nuevo
+  // La ventana que cierra la persona no se vuelve a abrir.
+  const hayQueReabrir = (err: unknown) => propia && !op.interactivo && seCerroSolo(err);
+  // Entra a los sitios que falten: si hubo que abrir el navegador de nuevo, sigue desde donde quedó.
+  const recorrer = async (): Promise<Resultado> => {
+    propia = !ventana;
+    const ctx: BrowserContext = ventana ?? (await chromium.launchPersistentContext(browserProfileDir(), {
+      executablePath,
+      headless: !op.interactivo,
+      ignoreDefaultArgs: SIN_LLAVERO_FALSO,
+      args: ARGS_NAVEGADOR,
+    }));
+    perfil ??= idDelPerfil(); // la primera vez, la carpeta la crea el navegador
+    const page = propia ? (ctx.pages()[0] ?? (await ctx.newPage())) : await ctx.newPage();
+    if (op.interactivo) avisarAbierta();
     try {
-      await page.waitForURL((u) => u.origin === WEBCAMPUS && /\/homewc\.aspx$/i.test(u.pathname), { timeout: op.interactivo ? INTERACTIVO_MS : SILENCIOSO_MS });
-    } catch {
-      return {
-        ok: false,
-        guardadas,
-        motivo: op.interactivo
-          ? 'pasaron 10 minutos sin que termine el login; no se guardó nada'
-          : 'Microsoft pidió iniciar sesión de nuevo (clave o MFA): hace falta la ventana',
-      };
-    }
-    const cookies = (await ctx.cookies(WEBCAMPUS)).filter((c) => !TRACKING.test(c.name));
-    if (!cookies.some((c) => c.name === '.ASPXAUTH' || c.name === 'sessionuade')) return { ok: false, guardadas, motivo: 'WebCampus no entregó la cookie de sesión' };
-    const corte = cortar();
-    if (corte) return corte;
-    sesion = saveSession(SESSION_ACCOUNT, cookies.map((c) => `${c.name}=${c.value}`).join('; '));
-    guardadas.push('WebCampus');
-    log(`Sesión de WebCampus guardada (${cookies.length} cookies: ${cookies.map((c) => c.name).join(', ')}).`);
-
-    // Inscripciones y SharePoint usan el mismo login de Microsoft: con la sesión abierta entran solos.
-    await page.goto(`${INSCRIPCIONES}/`).catch(() => {});
-    // Inscripciones muestra su propia portada con "Iniciar sesión": ese botón solo manda a Microsoft,
-    // que ya reconoce la sesión y vuelve solo.
-    if (/^\/account\/login/i.test(new URL(page.url()).pathname)) {
-      await page.getByRole('button', { name: /iniciar sesi/i }).or(page.getByRole('link', { name: /iniciar sesi/i })).first().click({ timeout: 10_000 }).catch(() => {});
-    }
-    try {
-      await page.waitForURL((u) => u.origin === INSCRIPCIONES && !/^\/account\//i.test(u.pathname), { timeout: 60_000 });
-      await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => {});
-      const ins = (await ctx.cookies(INSCRIPCIONES)).filter((c) => !TRACKING.test(c.name));
-      const corte = cortar();
-      if (corte) return corte;
-      if (ins.length) {
-        saveSession(INSCRIPCIONES_ACCOUNT, ins.map((c) => `${c.name}=${c.value}`).join('; '));
-        guardadas.push('Inscripciones');
-        log(`Sesión de Inscripciones guardada (${ins.map((c) => c.name).join(', ')}).`);
+      if (!guardadas.includes('WebCampus')) {
+        await page.goto(`${WEBCAMPUS}/Login.aspx`);
+        if (op.interactivo) await page.bringToFront().catch(() => {});
+        // El botón "Entrar" solo redirige al login de Microsoft; no manda credenciales.
+        await page.click('#ctl00_ContentPlaceHolderMain_btnEntrar', { timeout: 10_000 }).catch(() => {});
+        try {
+          hasta ??= Date.now() + (op.interactivo ? INTERACTIVO_MS : SILENCIOSO_MS);
+          await page.waitForURL((u) => u.origin === WEBCAMPUS && /\/homewc\.aspx$/i.test(u.pathname), { timeout: Math.max(1, hasta - Date.now()) });
+        } catch (err) {
+          if (hayQueReabrir(err)) throw err;
+          return {
+            ok: false,
+            guardadas,
+            motivo: op.interactivo
+              ? 'pasaron 10 minutos sin que termine el login; no se guardó nada'
+              : 'Microsoft pidió iniciar sesión de nuevo (clave o MFA): hace falta la ventana',
+          };
+        }
+        const cookies = (await ctx.cookies(WEBCAMPUS)).filter((c) => !TRACKING.test(c.name));
+        if (!cookies.some((c) => c.name === '.ASPXAUTH' || c.name === 'sessionuade')) return { ok: false, guardadas, motivo: 'WebCampus no entregó la cookie de sesión' };
+        const corte = cortar();
+        if (corte) return corte;
+        sesion = saveSession(SESSION_ACCOUNT, cookies.map((c) => `${c.name}=${c.value}`).join('; '));
+        guardadas.push('WebCampus');
+        log(`Sesión de WebCampus guardada (${cookies.length} cookies: ${cookies.map((c) => c.name).join(', ')}).`);
       }
-    } catch {
-      log('No se pudo abrir Inscripciones (WebCampus quedó guardado igual).');
+
+      if (!guardadas.includes('Inscripciones')) {
+        // Inscripciones y SharePoint usan el mismo login de Microsoft: con la sesión abierta entran solos.
+        await page.goto(`${INSCRIPCIONES}/`).catch(() => {});
+        // Inscripciones muestra su propia portada con "Iniciar sesión": ese botón solo manda a Microsoft,
+        // que ya reconoce la sesión y vuelve solo.
+        if (/^\/account\/login/i.test(new URL(page.url()).pathname)) {
+          await page.getByRole('button', { name: /iniciar sesi/i }).or(page.getByRole('link', { name: /iniciar sesi/i })).first().click({ timeout: 10_000 }).catch(() => {});
+        }
+        try {
+          await page.waitForURL((u) => u.origin === INSCRIPCIONES && !/^\/account\//i.test(u.pathname), { timeout: 60_000 });
+          await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => {});
+          const ins = (await ctx.cookies(INSCRIPCIONES)).filter((c) => !TRACKING.test(c.name));
+          const corte = cortar();
+          if (corte) return corte;
+          if (ins.length) {
+            saveSession(INSCRIPCIONES_ACCOUNT, ins.map((c) => `${c.name}=${c.value}`).join('; '));
+            guardadas.push('Inscripciones');
+            log(`Sesión de Inscripciones guardada (${ins.map((c) => c.name).join(', ')}).`);
+          }
+        } catch (err) {
+          if (hayQueReabrir(err)) throw err;
+          log('No se pudo abrir Inscripciones (WebCampus quedó guardado igual).');
+        }
+      }
+      await page.goto(`${SHAREPOINT}/`).catch(() => {});
+      try {
+        await page.waitForURL((u) => u.origin === SHAREPOINT, { timeout: 60_000 });
+        await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => {});
+        const sp = (await ctx.cookies(SHAREPOINT)).filter((c) => /^(FedAuth|rtFa)$/.test(c.name));
+        const corte = cortar();
+        if (corte) return corte;
+        if (sp.length) {
+          saveSession(SHAREPOINT_ACCOUNT, sp.map((c) => `${c.name}=${c.value}`).join('; '));
+          guardadas.push('SharePoint');
+          log(`Sesión de SharePoint guardada (${sp.map((c) => c.name).join(', ')}).`);
+        } else log('SharePoint no dejó sesión: el PDF de aranceles no va a estar disponible.');
+      } catch (err) {
+        if (hayQueReabrir(err)) throw err;
+        log('No se pudo abrir SharePoint (lo demás quedó guardado igual).');
+      }
+      return cortar() ?? { ok: true, guardadas };
+    } finally {
+      if (propia) await ctx.close().catch(() => {});
+      else await page.close().catch(() => {});
     }
-    await page.goto(`${SHAREPOINT}/`).catch(() => {});
+  };
+  for (let vez = 1; ; vez++) {
     try {
-      await page.waitForURL((u) => u.origin === SHAREPOINT, { timeout: 60_000 });
-      await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => {});
-      const sp = (await ctx.cookies(SHAREPOINT)).filter((c) => /^(FedAuth|rtFa)$/.test(c.name));
-      const corte = cortar();
+      return await recorrer();
+    } catch (err) {
+      if (!hayQueReabrir(err)) throw err;
+      const corte = cortar(); // con un logout en el medio, abrirlo volvería a crear el perfil
       if (corte) return corte;
-      if (sp.length) {
-        saveSession(SHAREPOINT_ACCOUNT, sp.map((c) => `${c.name}=${c.value}`).join('; '));
-        guardadas.push('SharePoint');
-        log(`Sesión de SharePoint guardada (${sp.map((c) => c.name).join(', ')}).`);
-      } else log('SharePoint no dejó sesión: el PDF de aranceles no va a estar disponible.');
-    } catch {
-      log('No se pudo abrir SharePoint (lo demás quedó guardado igual).');
+      if (vez === 2) {
+        const motivo = new NavegadorCerrado().message;
+        log(motivo);
+        return { ok: guardadas.length > 0, guardadas, motivo };
+      }
+      log('El navegador se cerró solo: se abre de nuevo una vez.');
     }
-    return cortar() ?? { ok: true, guardadas };
-  } finally {
-    if (propia) await ctx.close().catch(() => {});
-    else await page.close().catch(() => {});
   }
 }

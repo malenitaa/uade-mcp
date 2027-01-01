@@ -8,7 +8,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { configDir } from '../auth/permissions.js';
 import { comando } from '../comando.js';
-import { ErrorDeUso } from '../error-de-uso.js';
+import { conMotivo, ErrorDeUso } from '../error-de-uso.js';
 
 const CANDIDATES: Record<string, string[]> = {
   darwin: [
@@ -126,4 +126,18 @@ export function describirNavegador(e: Entorno = entornoReal()): string {
   if (!n) return 'ninguno (corré ' + COMANDO_INSTALAR + ' o instalá Chrome, Edge o Brave)';
   const origen = { UADE_MCP_BROWSER: 'indicado con UADE_MCP_BROWSER', instalado: 'instalado en el sistema', descargado: 'descargado por el MCP en ~/.uade-mcp/browsers' }[n.origen];
   return `${n.nombre} (${origen})`;
+}
+
+// Brave sin ventana se apaga solo a los 30 segundos (#275), y Playwright avisa con este texto en lo
+// próximo que se le pida. Quien usa un navegador sin ventana lo abre de nuevo una vez y sigue. Si no
+// llegó a arrancar (perfil en uso, falta pantalla), el texto es el mismo pero la falla es otra.
+export const seCerroSolo = (err: unknown): boolean =>
+  err instanceof Error && err.message.includes('Target page, context or browser has been closed') && !err.message.startsWith('browserType.launch');
+
+export class NavegadorCerrado extends Error {
+  constructor() {
+    super('El navegador se cerró solo dos veces antes de terminar. Con Brave pasa cuando una página tarda más de 30 segundos: probá de nuevo en un rato. Si se repite, el MCP también funciona con Chrome o Edge.');
+    this.name = 'NavegadorCerrado';
+    conMotivo(this, 'se cerró el navegador que usa el MCP');
+  }
 }
