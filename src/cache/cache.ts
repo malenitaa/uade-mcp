@@ -8,7 +8,6 @@ import { join } from 'node:path';
 import { Entry } from '@napi-rs/keyring';
 import { configDir } from '../auth/permissions.js';
 import { alTaparError } from '../report/contexto.js';
-import { sinQuery } from '../report/errores.js';
 import { ArchivoDanadoError } from '../sources/docs/danado.js';
 
 const HORA = 60 * 60 * 1000;
@@ -46,11 +45,13 @@ function motivoDe(err: unknown): { motivo: string; delMcp: boolean } {
   if (e.name === 'PageChangedError') return { motivo: 'UADE cambió la página y el MCP todavía no la sabe leer', delMcp: true };
   if (e.name === 'NoProcesadoError') return { motivo: 'WebCampus no pudo procesar el pedido', delMcp: false };
   if ([TypeError, ReferenceError, RangeError, SyntaxError, ArchivoDanadoError].some((T) => e instanceof T)) return { motivo: 'el MCP no pudo leer la respuesta', delMcp: true };
-  const estado = /respondió (\d{3})\b/.exec(e.message)?.[1]; // EstadoHttpError y los que arman el mismo texto
-  if (estado?.startsWith('5') || ['TimeoutError', 'TypeError'].includes(e.name) || e.message.includes('net::ERR_')) return { motivo: 'UADE no respondió', delMcp: false };
+  // El mensaje entero no se muestra: puede traer texto de PIA o una ruta de esta compu (ver conMotivo).
+  const propio = (e as { motivo?: string }).motivo;
+  if (propio) return { motivo: propio, delMcp: false };
+  const estado = /^[\w. ]+ respondió (\d{3})(?= para |$)/.exec(e.message)?.[1]; // EstadoHttpError y los que arman el mismo texto
+  if (estado?.startsWith('5') || ['TimeoutError', 'TypeError'].includes(e.name) || /^page\.goto: net::ERR_/.test(e.message)) return { motivo: 'UADE no respondió', delMcp: false };
   if (estado) return { motivo: `UADE contestó con un error (${estado})`, delMcp: false };
   if (e.name === 'PolicyError') return { motivo: e.message === 'respuesta demasiado grande' ? 'la respuesta es más grande de lo que el MCP puede leer' : 'el MCP no permite ese pedido', delMcp: false };
-  if (e.name === 'ErrorDeUso') return { motivo: sinQuery(e.message).replace(/\.$/, ''), delMcp: false }; // escrito para quien pregunta
   return { motivo: 'hubo una falla que el MCP no reconoce', delMcp: false };
 }
 

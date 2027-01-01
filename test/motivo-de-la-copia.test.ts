@@ -47,6 +47,14 @@ describe('UADE contestó', () => {
   });
 });
 
+it('un cuatrimestre que ya no está en el menú: se dice eso', async () => {
+  const menu = (ids: string[]) => pagina(ids.map((p) => `<a href="/Principal.aspx?Periodo=${p}">Período ${p}</a>`).join(''));
+  const con = (ids: string[]) => (u: URL) => (u.pathname === '/HomeWC.aspx' ? menu(ids) : undefined);
+  webcampus = con(['2003', '2002']);
+  const r = await conCopia('webcampus_current_courses', { term: '2002' }, con(['2003']) as () => Response);
+  expect(r.motivo).toBe('ese período ya no está en el menú de WebCampus');
+});
+
 describe('UADE no contestó', () => {
   it.each<[string, () => Response]>([
     ['503', () => new Response('x', { status: 503 })],
@@ -73,6 +81,35 @@ describe('lo que no pasa por el cliente de WebCampus', () => {
     expect(await motivo(Object.assign(new Error('page.goto: Timeout 60000ms exceeded.'), { name: 'TimeoutError' }))).toBe('UADE no respondió');
   });
 
+  it('un error de PIA se nombra, sin el texto que mandó PIA ni confundirlo con una caída', async () => {
+    const { htmlDe } = await import('../src/sources/pia/parse.js');
+    const dePia = (texto: string) => { try { htmlDe(`${texto.length}|error|500|${texto}|`); } catch (e) { return e as Error; } throw new Error('tenía que fallar'); };
+    for (const texto of ['Legajo 900001, persona@ejemplo.invalid', 'La validación respondió 503 campos', 'net::ERR_ALGO']) {
+      const err = dePia(texto);
+      expect(err.message).toContain(texto); // sin copia, se sigue mostrando
+      expect(await motivo(err)).toBe('PIA devolvió un error');
+    }
+  });
+
+  it('PIA rechaza el acceso: se dice, con el número', async () => {
+    const { memoryStore, SessionClient } = await import('../src/net/session.js');
+    vi.stubGlobal('fetch', async () => new Response('x', { status: 401 }));
+    const pia = new SessionClient({ nombre: 'PIA', origin: 'https://inscripcionespia.uade.edu.ar', esLogin: () => false, sesionPorUrl: true }, memoryStore());
+    expect(await motivo(await pia.get('/x').then(() => { throw new Error('tenía que fallar'); }, (e: Error) => e))).toBe('PIA rechazó el acceso (401)');
+  });
+
+  it('SharePoint no da un PDF: se dice, sin el comando de la terminal', async () => {
+    const { SharePointClient } = await import('../src/sources/sharepoint/index.js');
+    vi.stubGlobal('fetch', async () => new Response('<html>otra cosa</html>'));
+    const sp = new SharePointClient({ load: () => 'a=1', save: () => {} });
+    expect(await motivo(await sp.descargar('/:b:/s/ArchivosAranceles/ficticio').then(() => { throw new Error('tenía que fallar'); }, (e: Error) => e))).toBe('SharePoint no devolvió un PDF');
+  });
+
+  it('un error de uso cualquiera no lleva su mensaje al motivo', async () => {
+    const { ErrorDeUso } = await import('../src/error-de-uso.js');
+    expect(await motivo(new ErrorDeUso('No pude leer "apunte de Persona Ficticia.pdf"'))).toBe('hubo una falla que el MCP no reconoce');
+  });
+
   it('un pedido que la política de red no permite', async () => {
     const { PolicyError } = await import('../src/net/policy.js');
     expect(await motivo(new PolicyError('host fuera de la allowlist: ejemplo.invalid'))).toBe('el MCP no permite ese pedido');
@@ -86,15 +123,4 @@ describe('lo que no pasa por el cliente de WebCampus', () => {
     const { ErrorDeUso } = await import('../src/error-de-uso.js');
     expect(await motivo(new ErrorDeUso('Redirige a https://www.uade.edu.ar/x?firma=FICTICIA.'))).not.toContain('FICTICIA');
   });
-});
-
-it('el aviso no se repite aunque el motivo lleve comillas', async () => {
-  const { Cache } = await import('../src/cache/cache.js');
-  const { run } = await import('../src/tools/common.js');
-  const { ErrorDeUso } = await import('../src/error-de-uso.js');
-  const c = new Cache(undefined, undefined, true, () => Date.now());
-  await c.get('k', 1, async () => 'viejo');
-  vi.setSystemTime(Date.now() + 1000);
-  const r = await run(new Set(['webcampus.leer']) as never, 'webcampus.leer', () => c.get('k', 1, async () => { throw new ErrorDeUso('"guia.pdf" está compartido solo para verlo'); }));
-  expect(r.content).toHaveLength(1);
 });
