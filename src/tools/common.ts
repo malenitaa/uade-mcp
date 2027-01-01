@@ -141,7 +141,8 @@ function avisosDeCopia(copias: CopiaUsada[], respuesta: ToolContent[]): ToolCont
       }));
     } else if (!motivos.has(motivo)) {
       // Las dos frases enteras (src/cache/cache.ts y src/tools/ventanas.ts): la fecha y el motivo sueltos podrían ser de otra cosa.
-      const yaDicho = ['copia guardada, ', ''].some((x) => dicho.includes(`${fecha} (${x}no se pudo actualizar: ${motivo})`));
+      // En un JSON, las comillas del motivo van escapadas.
+      const yaDicho = [motivo, JSON.stringify(motivo).slice(1, -1)].some((m) => ['copia guardada, ', ''].some((x) => dicho.includes(`${fecha} (${x}no se pudo actualizar: ${m})`)));
       motivos.set(motivo, yaDicho ? null : `Para lo de arriba se usó una copia guardada el ${fecha}, que puede estar desactualizada. No se pudo actualizar: ${motivo}. Decíselo al estudiante.${err instanceof NoProcesadoError ? ` ${err.message}` : ''}`);
     }
   }
