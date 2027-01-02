@@ -6,9 +6,9 @@
 // de leer, y en ese caso avisa en vez de inventar.
 import { createInterface } from 'node:readline/promises';
 import { chromium, type BrowserContext } from 'playwright-core';
-import { findBrowser } from '../../net/browser.js';
+import { findBrowser, NavegadorCerrado, seCerroSolo } from '../../net/browser.js';
 import { loginCommand } from '../../net/session.js';
-import { ARGS_NAVEGADOR, browserProfileDir, browserProfileExists, SIN_LLAVERO_FALSO } from '../../auth/login.js';
+import { ARGS_NAVEGADOR, browserProfileDir, browserProfileExists, idDelPerfil, SIN_LLAVERO_FALSO } from '../../auth/login.js';
 
 // Mismo perfil que el login general: la sesión de Microsoft es una sola para WebCampus, Teams y el resto.
 export function teamsProfileDir(): string {
@@ -106,12 +106,23 @@ export class Teams {
   async novedades(teamUrl: string, limite = 10): Promise<PostCanal[]> {
     const u = new URL(teamUrl);
     if (u.protocol !== 'https:' || !TEAMS_HOST.test(u.hostname)) throw new Error('El link no es de Teams.');
-    if (!teamsProfileExists()) throw new TeamsLoginError();
-
     // El link /l/team/... abre una página "launcher" que quiere la app de escritorio. Con /v2/#/l/...
     // se fuerza la versión web (Teams redirige solo a teams.cloud.microsoft).
     const web = teamUrl.replace(/teams\.microsoft\.com\/l\//, 'teams.microsoft.com/v2/#/l/');
+    const perfil = idDelPerfil();
+    for (let vez = 1; ; vez++) {
+      // Cada vez: después de un logout, abrirlo volvería a crear el perfil o leería con la sesión de otra persona.
+      if (!teamsProfileExists() || idDelPerfil() !== perfil) throw new TeamsLoginError();
+      try {
+        return await this.leerCanal(web, limite);
+      } catch (err) {
+        if (!seCerroSolo(err)) throw err;
+        if (vez === 2) throw new NavegadorCerrado();
+      }
+    }
+  }
 
+  private async leerCanal(web: string, limite: number): Promise<PostCanal[]> {
     const ctx = await abrir(true);
     try {
       // Chrome y Brave reabren las pestañas de la corrida anterior ("continuar donde lo dejaste"), así
