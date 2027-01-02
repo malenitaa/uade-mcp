@@ -29,6 +29,8 @@ describe('WebCampus no pudo procesar el pedido', () => {
     expect(r.texto).toContain('WebCampus');
     expect(r.texto).toContain('No fue posible procesar su solicitud');
     expect(r.texto).toContain('más tarde');
+    expect(r.texto).toContain('No repitas el pedido ahora'); // #278: con "probá de nuevo más tarde" solo, el modelo lo repetía enseguida
+    expect(r.texto).toContain('si otra consulta puede responder aunque sea una parte, usala'); // y sin esto dejaba de mirar la portada
     expect(r.texto).not.toMatch(/cambió la página|actualizar el MCP|modoDegradado/);
   });
 
