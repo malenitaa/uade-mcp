@@ -1,6 +1,6 @@
 {
   "name": "uade-mcp",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "description": "MCP no oficial y de solo lectura para alumnos de UADE: WebCampus, inscripciones, apuntes e información oficial. Corre local, sin telemetría.",
   "keywords": [
     "mcp",
@@ -11,9 +11,9 @@
     "universidad"
   ],
   "notasDeVersion": {
-    "version": "0.10.0",
-    "cambios": "Corrige fallas de seguridad: conviene actualizar. Lee todos los cronogramas de exámenes previos, el texto de Word y todas las hojas de Excel; arma mejores semanas con 6 materias; explica los errores en castellano y muestra «actualizado» en hora argentina. Cambia la forma de algunas respuestas.",
-    "seguridad": true
+    "version": "0.10.1",
+    "cambios": "En enero, la agenda ya no pone los eventos de diciembre un año después. Si Brave se cierra al leer Teams o renovar la sesión, lo reabre. Los errores de WebCampus y las copias guardadas se explican mejor. Si tenés una versión anterior a la 0.10.0, suma también sus arreglos de seguridad.",
+    "seguridad": false
   },
   "homepage": "https://planuade.ar/mcp",
   "repository": {
