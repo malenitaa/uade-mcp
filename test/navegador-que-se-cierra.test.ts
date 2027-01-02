@@ -114,11 +114,12 @@ describe('renovar la sesión sin ventana', () => {
     expect(v).toHaveLength(1);
   });
 
-  // Un solo tope de 45 segundos entre las dos aperturas, se cierre esperando a Microsoft o antes, en la primera carga.
-  it.each(['esperando a Microsoft', 'en la primera carga'])('si se cierra %s, la segunda apertura tiene solo el tiempo que queda', async (donde) => {
+  // Un solo tope de 45 segundos entre las dos aperturas, se cierre donde se cierre.
+  it.each(['esperando a Microsoft', 'en la primera carga', 'durante el clic'])('si se cierra %s, la segunda apertura tiene solo el tiempo que queda', async (donde) => {
     vi.useFakeTimers({ toFake: ['Date'] });
     const enLaCarga = donde === 'en la primera carga';
-    navegador([enLaCarga ? null : 'www', null], () => {}, 31_000);
+    const enElClic = donde === 'durante el clic';
+    navegador([enLaCarga ? null : 'www', null], () => {}, enElClic ? 0 : 31_000);
     const abrir = amb.abrir!;
     type Op = { timeout?: number } | undefined;
     const segunda: Record<string, number | undefined> = {};
@@ -129,6 +130,7 @@ describe('renovar la sesión sin ventana', () => {
       const { goto, click, waitForURL } = page;
       if (++aperturas === 1) {
         if (enLaCarga) page.goto = async () => { vi.setSystemTime(Date.now() + 31_000); throw new Error(`page.goto: ${CERRADO}`); };
+        if (enElClic) page.click = async () => { vi.setSystemTime(Date.now() + 31_000); throw new Error(`page.click: ${CERRADO}`); };
         return ctx;
       }
       page.goto = (u, op) => { segunda.goto ??= op?.timeout; return goto(u); };

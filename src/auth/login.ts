@@ -277,7 +277,7 @@ async function correr(op: Opciones, avisarAbierta: () => void): Promise<Resultad
         log(motivo);
         return { ok: guardadas.length > 0, guardadas, motivo };
       }
-      hasta ??= empezo + SILENCIOSO_MS; // se cerró en la primera carga, antes de empezar a contar
+      hasta = empezo + SILENCIOSO_MS; // desde que empezó, se haya cerrado donde se haya cerrado
       log('El navegador se cerró solo: se abre de nuevo una vez.');
     }
   }
