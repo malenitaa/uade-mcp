@@ -4,7 +4,7 @@
 import { createServer, type Server } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { chromium, type BrowserContext } from 'playwright-core';
+import { chromium } from 'playwright-core';
 import { elegirNavegador } from '../src/net/browser.js';
 import { parseBuscador, parseSimulacion, simularEquivalencias } from '../src/sources/pia/equivalencias.js';
 
@@ -66,7 +66,6 @@ const navegador = elegirNavegador();
 interface Post { path: string; body: URLSearchParams }
 let server: Server;
 let origen: string;
-let ctx: BrowserContext | null = null;
 const posts: Post[] = [];
 let tipo = 'simulador';
 let yaEntro = false; // con el acceso seguro ya hecho en esa sesión, WebCampus manda directo al simulador
@@ -113,14 +112,14 @@ beforeAll(async () => {
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const addr = server.address();
   origen = `http://127.0.0.1:${typeof addr === 'object' && addr ? addr.port : 0}`;
-  if (navegador) ctx = await chromium.launchPersistentContext('', { executablePath: navegador.ruta, headless: true });
 }, 60_000);
-afterAll(async () => { await ctx?.close(); server.close(); });
+afterAll(() => { server.close(); });
 
 describe.skipIf(!navegador)('equivalencias: recorrido en la ventana', { timeout: 90_000 }, () => {
   const simular = async (pedido: Parameters<typeof simularEquivalencias>[1]) => {
-    const page = await ctx!.newPage();
-    try { return await simularEquivalencias(page, pedido, { webcampus: origen, pia: origen }); } finally { await page.close(); }
+    // Un navegador por simulación: Brave sin ventana se apaga solo a los 30 segundos (#185).
+    const ctx = await chromium.launchPersistentContext('', { executablePath: navegador!.ruta, headless: true });
+    try { return await simularEquivalencias(await ctx.newPage(), pedido, { webcampus: origen, pia: origen }); } finally { await ctx.close(); }
   };
 
   it('con el nombre de la carrera: pasa el acceso seguro, toma el plan propio y el vigente de destino, y lee la grilla', async () => {
