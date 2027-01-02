@@ -15,7 +15,8 @@ const NO_SE_VE = 'script, style, noscript, template, [hidden], .d-none';
 const ESTILO_OCULTO = /display\s*:\s*none|visibility\s*:\s*hidden/i;
 export class NoProcesadoError extends Error {
   constructor() {
-    super(`WebCampus contestó "${NO_PROCESADO}". Es un error de WebCampus, no del MCP: probá de nuevo más tarde o mirá la página en WebCampus.`);
+    // Lo lee el modelo. Está medido (#278): sin "No repitas" vuelve a pedir lo mismo; sin lo de otra consulta, deja de buscar.
+    super(`WebCampus contestó "${NO_PROCESADO}". Es un error de WebCampus, no del MCP. No repitas el pedido ahora: si otra consulta puede responder aunque sea una parte, usala, y contale al estudiante qué faltó. Puede probar más tarde o mirar la página en WebCampus.`);
     this.name = 'NoProcesadoError';
   }
 }
