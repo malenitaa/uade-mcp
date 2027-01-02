@@ -46,6 +46,14 @@ export interface ExamenesPrevios {
   avisos?: string[];
 }
 
+// El período pedido no está en el menú: la lista guardada puede ser de ayer.
+export class PeriodoInexistente extends ErrorDeUso {
+  constructor(periodo: string) {
+    super(`No existe el período ${periodo}`);
+    conMotivo(this, 'ese período ya no está en el menú de WebCampus');
+  }
+}
+
 export class WebCampus {
   constructor(private readonly client = new WebCampusClient()) {}
 
@@ -56,7 +64,7 @@ export class WebCampus {
   async cursada(periodo?: string): Promise<{ periodo: Periodo; aulas: Aula[] }> {
     const periodos = await this.periodos();
     const p = periodo ? periodos.find((x) => x.id === periodo) : periodos[0];
-    if (!p) throw periodo ? conMotivo(new ErrorDeUso(`No existe el período ${periodo}`), 'ese período ya no está en el menú de WebCampus') : new Error('No se encontraron períodos');
+    if (!p) throw periodo ? new PeriodoInexistente(periodo) : new Error('No se encontraron períodos');
     return { periodo: p, aulas: parseCursada((await this.client.get(`/Home.aspx?Periodo=${p.id}`)).html) };
   }
 
